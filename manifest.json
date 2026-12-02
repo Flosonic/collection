@@ -1,6 +1,6 @@
 {
-  "name": "Collection Jeux Vidéo – Fazerbleu",
-  "short_name": "Collection",
+  "name": "Pixelthèque",
+  "short_name": "Pixelthèque",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f1117",

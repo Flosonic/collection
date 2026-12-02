@@ -11,7 +11,7 @@
   const KEY = 'fazerbleu-collection-v1';
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const uid = () => Math.random().toString(36).slice(2, 10);
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.4.0';
   let READONLY = false, HIDE_PRICE = false, ONLY = null; /* lien de partage : lecture seule, prix masqués ou non */
 
   /* V8 : les données vivent dans IndexedDB (des centaines de Mo) et non plus dans localStorage (~5 Mo).
@@ -126,7 +126,18 @@
         add('licences', [g.licence]); add('versions', [g.version]);
       });
     });
-    Object.values(d.wishlists).forEach((l) => l.forEach((w) => { if (!w.id) w.id = uid(); }));
+    /* 1.4 : « Collector » dans la liste Édition = la case ⭐ Édition spéciale (plus de double emploi) */
+    const isColEd = (v) => /^(collector|edition collector|édition collector|edition speciale|édition spéciale)$/i.test(String(v || '').trim());
+    o.editions = (o.editions || []).filter((v) => !isColEd(v));
+    d.consoles.forEach((c) => c.games.forEach((g) => { if (isColEd(g.typeEdition)) { g.special = true; g.typeEdition = ''; } }));
+    /* 1.4 : wishlists — la catégorie devient la console (groupeLabel) ; les anciens libellés « N Jeux manquants » sont vidés, « section » devient « cat » */
+    d.wishCats = d.wishCats || {};
+    Object.values(d.wishlists).forEach((l) => l.forEach((w) => {
+      if (!w.id) w.id = uid();
+      if (w.v14) return; w.v14 = 1;
+      if (/manquant/i.test(w.groupeLabel || '')) w.groupeLabel = '';
+      if (w.section && !w.cat) w.cat = w.section; delete w.section;
+    }));
     d.commandes.forEach((x) => { if (!x.id) x.id = uid(); });
     d.presets = d.presets || []; d.lastBackup = d.lastBackup || 0; d.modified = d.modified || 0;
     d.orderMode = d.orderMode || 'auto'; if (d.logoV !== 2) { d.logoV = 2; d.logoStyle = 'auto'; } if (['auto', 'white', 'black', 'mono'].indexOf(d.logoStyle) < 0) d.logoStyle = 'auto';
@@ -344,11 +355,10 @@
       });
     });
     if (!READONLY || Object.keys(DB.wishlists).some((k) => DB.wishlists[k].length)) {
-      h += '<h3>Wishlist</h3>';
+      h += '<h3 class="navh">Wishlist' + (READONLY ? '' : '<button class="navplus" data-act="new-wishlist" title="Nouvelle wishlist" aria-label="Nouvelle wishlist">+</button>') + '</h3>';
       Object.keys(DB.wishlists).forEach((k) => {
         if (!READONLY || DB.wishlists[k].length) h += a('#/wish/' + k, esc(wishName(k)), DB.wishlists[k].length, view === 'wish' && id === k);
       });
-      if (!READONLY) h += '<button class="navnew" data-act="new-wishlist">Nouvelle wishlist</button>';
     }
     if (!READONLY) {
       h += '<h3>Commandes</h3>' + a('#/orders', '📦 Précommandes & commandes', DB.commandes.length, view === 'orders');
@@ -472,11 +482,13 @@
 
   /* ---------- 6. Vue d'une console ---------- */
   function machineCard(c, m) {
-    return '<div class="machine"><div class="mphoto">' + (m.image ? zoomImg(m.image, 'mimg') : '<span class="mph">🕹️</span>') + '</div>' +
-      '<div class="mtxt"><b>' + esc(m.nom) + '</b>' +
-      (m.achat ? '<div>Achat : ' + esc(m.achat) + '</div>' : '') + (m.valeur ? '<div>Valeur estimée : <b>' + eur(m.valeur) + '</b>' + (m.valeurDate ? ' <small class="pdate">maj ' + fdate(m.valeurDate) + '</small>' : '') + '</div>' : '') +
+    return '<div class="machine' + (m.special ? ' is-special' : '') + '"><div class="mphoto">' + (m.image ? zoomImg(m.image, 'mimg') : '<span class="mph">🕹️</span>') + '</div>' +
+      '<div class="mtxt"><b>' + esc(m.nom) + (m.special ? ' <span class="badge gold">⭐ Collector</span>' : '') + '</b>' +
+      (m.special && m.editionNote ? '<div class="goldtxt">⭐ ' + esc(m.editionNote) + '</div>' : '') +
+      (m.achat ? '<div>Prix d\'achat & Magasin : ' + esc(m.achat) + '</div>' : '') + (m.valeur ? '<div>Valeur estimée : <b>' + eur(m.valeur) + '</b>' + (m.valeurDate ? ' <small class="pdate">maj ' + fdate(m.valeurDate) + '</small>' : '') + '</div>' : '') +
       (m.serie ? '<div>N° de série : ' + esc(m.serie) + '</div>' : '') +
       (m.modele ? '<div>Modèle : ' + esc(m.modele) + '</div>' : '') + (m.note ? '<div>' + esc(m.note) + '</div>' : '') + '</div>' +
+      (m.special && m.imageEdition ? '<div class="mbox">' + zoomImg(m.imageEdition, 'mimg') + '<small>Contenu de la boîte</small></div>' : '') +
       '<div class="mact"><button class="btn small" data-act="edit-machine" data-c="' + c.id + '" data-id="' + m.id + '" title="Modifier">✏️</button> <button class="btn small danger" data-act="del-machine" data-c="' + c.id + '" data-id="' + m.id + '" title="Supprimer">🗑</button></div></div>';
   }
 
@@ -637,13 +649,13 @@
     } else {
       const th = (k, l) => '<th data-act="sort" data-k="' + k + '">' + l + (S.sort[c.id] && S.sort[c.id].key === k ? (S.sort[c.id].dir > 0 ? ' ▲' : ' ▼') : '') + '</th>';
       h += '<div class="tablewrap"><table><thead><tr>' + (READONLY ? '' : '<th class="chk"><input type="checkbox" data-selall title="Tout sélectionner"></th>') + th('nom', 'Jeu') + (dm ? '' : th('support', c.support) + th('boite', 'Boîte') + th('notice', 'Notice') + th('qualite', 'Qualité')) +
-        th('quantite', 'Qté') + th('prixEstime', 'Estimé') + th('achat', 'Prix d\'achat - Magasin') + th('version', 'Version') + th('anneeSortie', 'Sortie') + th('anneeAchat', 'Achat') +
+        th('quantite', 'Qté') + th('prixEstime', 'Estimé') + th('achat', 'Prix d\'achat & Magasin') + th('version', 'Version') + th('anneeSortie', 'Sortie') + th('anneeAchat', 'Achat') +
         th('test', 'Test') + th('desc100', '100 %') + '<th>Notes</th><th></th></tr></thead><tbody>';
       list.forEach((g) => {
         h += '<tr class="' + rowClass(g).trim() + '" data-act="view-game" data-c="' + c.id + '" data-id="' + g.id + '" style="cursor:pointer">' + (READONLY ? '' : '<td class="chk"><input type="checkbox" data-sel="' + c.id + '|' + g.id + '"' + (S.sel.has(c.id + '|' + g.id) ? ' checked' : '') + '></td>') + '<td><div class="tcell">' + cover(g, 'sm') +
           '<span class="title">' + gameTitle(g) + gameIcons(g) + '</span>' + (g.verifier ? ' <span class="pill e-mauvais">à vérifier</span>' : '') + '</div></td>' +
           (dm ? '' : '<td>' + pill(g.support) + '</td><td>' + pill(g.boite) + '</td><td>' + pill(g.notice) + '</td><td>' + pill(g.qualite) + '</td>') + '<td class="n">' + g.quantite + '</td><td class="n">' + eur(g.prixEstime) + (g.prixDate ? '<small class="pdate' + (isStale(g) ? ' old' : '') + '">' + (isStale(g) ? '⏳ ' : '') + fdate(g.prixDate) + '</small>' : '') + '</td>' +
-          '<td>' + esc(g.achat) + '</td><td>' + esc(g.version) + '</td><td class="n">' + esc(g.anneeSortie) + '</td><td class="n">' + esc(g.anneeAchat) + '</td><td>' + esc(g.test) + '</td>' +
+          '<td class="nowrap">' + esc(g.achat) + '</td><td>' + esc(g.version) + '</td><td class="n">' + esc(g.anneeSortie) + '</td><td class="n">' + esc(g.anneeAchat) + '</td><td>' + esc(g.test) + '</td>' +
           '<td>' + esc(g.desc100) + '</td><td>' + esc((g.notes || '').slice(0, 70)) + ((g.notes || '').length > 70 ? '…' : '') + '</td>' +
           '<td class="actions"><button class="btn small" data-act="edit-game" data-c="' + c.id + '" data-id="' + g.id + '">✏️</button> <button class="btn small danger" data-act="del-game" data-c="' + c.id + '" data-id="' + g.id + '">🗑</button></td></tr>';
       });
@@ -659,7 +671,7 @@
   function wishView(key) {
     const l = DB.wishlists[key];
     const mn = l.reduce((s, w) => s + (w.prixMin || 0) * (w.quantite || 1), 0), mx = l.reduce((s, w) => s + (w.prixMax || 0) * (w.quantite || 1), 0);
-    return '<div class="pagehead"><h2 class="page">Wishlist ' + esc(wishName(key)) + '</h2><div class="pageactions"><button class="btn small" data-act="wshare" data-k="' + key + '">🔗 Partager cette liste</button><button class="btn small" data-act="rename-wishlist" data-k="' + key + '">✏️ Renommer</button><button class="btn small danger" data-act="del-wishlist" data-k="' + key + '">🗑 Supprimer la liste</button></div></div><p class="sub">' + l.length + ' jeux à acheter' + (HIDE_PRICE ? '' : ' · budget estimé ' + eur(mn) + ' à ' + eur(mx) + ' (lignes sans prix chiffré ignorées)') + '</p>' +
+    return '<div class="pagehead"><h2 class="page">Wishlist ' + esc(wishName(key)) + '</h2><div class="pageactions"><button class="btn small" data-act="wshare" data-k="' + key + '">🔗 Partager cette liste</button><button class="btn small" data-act="rename-wishlist" data-k="' + key + '">✏️ Renommer</button><button class="btn small danger" data-act="del-wishlist" data-k="' + key + '">🗑 Supprimer la liste</button></div></div><p class="sub">' + l.length + ' jeux à acheter · ' + new Set(l.map((w) => w.groupeLabel ? 'L' + plain(w.groupeLabel) : 'G' + (w.groupe || 0))).size + ' console' + (l.length && new Set(l.map((w) => w.groupeLabel ? 'L' + plain(w.groupeLabel) : 'G' + (w.groupe || 0))).size > 1 ? 's' : '') + (HIDE_PRICE ? '' : ' · budget estimé ' + eur(mn) + ' à ' + eur(mx) + ' (lignes sans prix chiffré ignorées)') + '</p>' +
       '<div class="toolbar"><input id="wishQ" type="search" placeholder="Filtrer…">' +
       '<label class="muted"><input type="checkbox" id="wishPrio"> Prioritaires</label><label class="muted"><input type="checkbox" id="wishCol"> ⭐ Collectors</label><span class="spacer"></span>' +
       '<div class="seg"><button data-act="wmode" data-m="table" class="' + (S.wishMode === 'table' ? 'on' : '') + '">Tableau</button><button data-act="wmode" data-m="cards" class="' + (S.wishMode === 'cards' ? 'on' : '') + '">Cartes</button><button data-act="wmode" data-m="wall" class="' + (S.wishMode === 'wall' ? 'on' : '') + '">Vitrine</button></div>' +
@@ -670,35 +682,60 @@
     const q = ($('#wishQ') || {}).value ? $('#wishQ').value.toLowerCase() : '';
     const prio = $('#wishPrio') && $('#wishPrio').checked, col = $('#wishCol') && $('#wishCol').checked;
     const list = l.filter((w) => (!q || JSON.stringify(w, (k, v) => (k === 'image' || k === 'imageEdition' || k === 'tranche' ? undefined : v)).toLowerCase().includes(q)) && (!prio || w.priorite) && (!col || isCollector(w.collector)));
-    const groupOf = (w) => (w.section ? w.section + ' · ' : '') + (w.groupeLabel || (w.groupe > 0 ? 'Groupe ' + (w.groupe + 1) : ''));
-    let h, last = null;
-    if (S.wishMode === 'wall') {
-      h = '<div class="wall">' + list.map((w) => '<div class="vit' + (isCollector(w.collector) ? ' is-special' : '') + '" data-act="view-wish" data-k="' + key + '" data-id="' + w.id + '" title="' + esc(w.nom || '') + '" style="cursor:pointer">' +
-        (w.image ? '<img src="' + esc(w.image) + '" alt="' + esc(w.nom) + '">' : '<span class="vph">' + (w.nom ? esc(w.nom) : '🎁') + '</span>') +
-        '<span class="vcap"><b>' + esc(w.nom || 'Jeu à identifier') + '</b>' + (HIDE_PRICE || !w.prix ? '' : '<small>' + esc(w.prix) + '</small>') + '</span></div>').join('') + '</div>';
+    /* 1.4 : une « bande » par console (groupeLabel), puis des catégories propres à cette console */
+    const bkOf = (w) => (w.groupeLabel ? 'L|' + plain(w.groupeLabel) : 'G|' + (w.groupe || 0));
+    const bands = [], bmap = {};
+    list.forEach((w) => { const k = bkOf(w); if (!bmap[k]) { bmap[k] = { k, label: w.groupeLabel || '', items: [] }; bands.push(bmap[k]); } bmap[k].items.push(w); });
+    const bandHead = (b, tag) => {
+      const cats = (DB.wishCats[key + '|' + b.k] || []);
+      const ctl = READONLY ? '' : '<span class="bandctl"><button class="btn small" data-act="band-rename" data-k="' + key + '" data-b="' + esc(b.k) + '" title="Renommer / changer de console">✏️</button><button class="btn small" data-act="band-cats" data-k="' + key + '" data-b="' + esc(b.k) + '" title="Gérer les catégories de cette console">🏷 Catégories' + (cats.length ? ' (' + cats.length + ')' : '') + '</button><button class="btn small primary" data-act="band-add" data-k="' + key + '" data-b="' + esc(b.k) + '" title="Ajouter un jeu à cette console">+</button></span>';
+      return '<' + tag[0] + ' class="' + tag[1] + '"' + (tag[0] === 'tr' ? '><td colspan="8"' : '') + '><div class="bandline"><span>🎮 ' + (b.label ? esc(b.label) : '<i class="muted">Console à renseigner</i>') + ' <small class="muted">· ' + b.items.length + ' jeu' + (b.items.length > 1 ? 'x' : '') + '</small></span>' + ctl + '</div>' + (tag[0] === 'tr' ? '</td></tr>' : '</' + tag[0] + '>');
+    };
+    const catSort = (b) => { const order = DB.wishCats[key + '|' + b.k] || []; const idx = (w) => { const i = order.indexOf(w.cat || ''); return w.cat ? (i < 0 ? 999 : i) : -1; }; return b.items.map((w, i) => [w, i]).sort((x, y) => idx(x[0]) - idx(y[0]) || x[1] - y[1]).map((x) => x[0]); };
+    let h;
+    if (!bands.length) h = '<div class="card">Aucun jeu dans cette liste.</div>';
+    else if (S.wishMode === 'wall') {
+      h = '';
+      bands.forEach((b) => {
+        h += bandHead(b, ['div', 'cardband']);
+        let lc = null; h += '<div class="wall">';
+        catSort(b).forEach((w) => {
+          if ((w.cat || '') !== lc) { lc = w.cat || ''; if (lc) h += '<div class="catband">' + esc(lc) + '</div>'; }
+          h += '<div class="vit' + (isCollector(w.collector) ? ' is-special' : '') + '" data-act="view-wish" data-k="' + key + '" data-id="' + w.id + '" title="' + esc(w.nom || '') + '" style="cursor:pointer">' +
+            (w.image ? '<img src="' + esc(w.image) + '" alt="' + esc(w.nom) + '">' : '<span class="vph">' + (w.nom ? esc(w.nom) : '🎁') + '</span>') +
+            '<span class="vcap"><b>' + esc(w.nom || 'Jeu à identifier') + '</b>' + (HIDE_PRICE || !w.prix ? '' : '<small>' + esc(w.prix) + '</small>') + '</span></div>';
+        });
+        h += '</div>';
+      });
     } else if (S.wishMode === 'cards') {
       h = '<div class="grid cards">';
-      list.forEach((w) => {
-        const g = groupOf(w);
-        if (g !== last) { last = g; if (g) h += '<div class="cardband">' + esc(g) + '</div>'; }
-        h += '<div class="game' + (isCollector(w.collector) ? ' is-special' : '') + '" data-act="view-wish" data-k="' + key + '" data-id="' + w.id + '">' +
-          '<div class="gcover">' + (w.image ? '<img class="cv card" src="' + esc(w.image) + '" alt="" loading="lazy">' : '<span class="cv ph card">🎮</span>') + '</div>' +
-          '<div class="gbody"><h4>' + (w.nom ? esc(w.nom) : '<span class="muted">Jeu à identifier</span>') + (isCollector(w.collector) ? ' <span class="ico gold">⭐</span>' : '') + '</h4>' +
-          '<div class="row">' + (w.priorite ? '<span class="pill e-mauvais">priorité</span>' : '') + (w.version ? '<span class="pill">' + esc(w.version) + '</span>' : '') + (isCollector(w.collector) ? '<span class="pill e-parfait">Collector</span>' : '') + '</div>' +
-          '<p>' + esc([w.date, w.description].filter(Boolean).join(' · ')) + '</p>' +
-          '<p><b>' + (w.prix ? esc(w.prix) : '—') + '</b>' + (w.quantite > 1 ? ' · ×' + w.quantite : '') + '</p>' +
-          (w.imageEdition ? '<p class="goldtxt">⭐ Photo du collector disponible</p>' : '') + '</div></div>';
+      bands.forEach((b) => {
+        h += bandHead(b, ['div', 'cardband']);
+        let lc = null;
+        catSort(b).forEach((w) => {
+          if ((w.cat || '') !== lc) { lc = w.cat || ''; if (lc) h += '<div class="catband">' + esc(lc) + '</div>'; }
+          h += '<div class="game' + (isCollector(w.collector) ? ' is-special' : '') + '" data-act="view-wish" data-k="' + key + '" data-id="' + w.id + '">' +
+            '<div class="gcover">' + (w.image ? '<img class="cv card" src="' + esc(w.image) + '" alt="" loading="lazy">' : '<span class="cv ph card">🎮</span>') + '</div>' +
+            '<div class="gbody"><h4>' + (w.nom ? esc(w.nom) : '<span class="muted">Jeu à identifier</span>') + (isCollector(w.collector) ? ' <span class="ico gold">⭐</span>' : '') + '</h4>' +
+            '<div class="row">' + (w.priorite ? '<span class="pill e-mauvais">priorité</span>' : '') + (w.version ? '<span class="pill">' + esc(w.version) + '</span>' : '') + (w.typeEdition ? '<span class="pill">' + esc(w.typeEdition) + '</span>' : '') + (isCollector(w.collector) ? '<span class="pill e-parfait">Collector</span>' : '') + '</div>' +
+            '<p>' + esc([w.licence, w.date, w.description].filter(Boolean).join(' · ')) + '</p>' +
+            '<p><b>' + (w.prix ? esc(w.prix) : '—') + '</b>' + (w.quantite > 1 ? ' · ×' + w.quantite : '') + '</p>' +
+            (w.imageEdition ? '<p class="goldtxt">⭐ Photo du collector disponible</p>' : '') + '</div></div>';
+        });
       });
       h += '</div>';
     } else {
       h = '<div class="tablewrap"><table><thead><tr><th>Jeu</th><th>Collector</th><th>Sortie</th><th>Version</th><th>Description</th><th>Estimation</th><th>Qté</th><th></th></tr></thead><tbody>';
-      list.forEach((w) => {
-        const g = groupOf(w);
-        if (g !== last) { last = g; if (g) h += '<tr class="band"><td colspan="8">' + esc(g) + '</td></tr>'; }
-        h += '<tr class="' + (isCollector(w.collector) ? 'is-special' : '') + '" data-act="view-wish" data-k="' + key + '" data-id="' + w.id + '" style="cursor:pointer"><td><div class="tcell">' + thumbs(w) + '<span class="title">' +
-          (w.nom ? esc(w.nom) : '<span class="muted">Jeu à identifier</span>') + (isCollector(w.collector) ? ' <span class="ico gold">⭐</span>' : '') + '</span>' + (w.priorite ? ' <span class="pill e-mauvais">priorité</span>' : '') + '</div></td>' +
-          '<td>' + pill(w.collector) + '</td><td>' + esc(w.date) + '</td><td>' + esc(w.version) + '</td><td>' + esc(w.description) + '</td><td>' + esc(w.prix) + '</td><td>' + w.quantite + '</td>' +
-          '<td class="actions"><button class="btn small" data-act="buy-wish" data-k="' + key + '" data-id="' + w.id + '" title="Acheté ! Ajouter à ma collection">✅</button> <button class="btn small" data-act="edit-wish" data-k="' + key + '" data-id="' + w.id + '">✏️</button> <button class="btn small danger" data-act="del-wish" data-k="' + key + '" data-id="' + w.id + '">🗑</button></td></tr>';
+      bands.forEach((b) => {
+        h += bandHead(b, ['tr', 'band']);
+        let lc = null;
+        catSort(b).forEach((w) => {
+          if ((w.cat || '') !== lc) { lc = w.cat || ''; if (lc) h += '<tr class="catrow"><td colspan="8">🏷 ' + esc(lc) + '</td></tr>'; }
+          h += '<tr class="' + (isCollector(w.collector) ? 'is-special' : '') + '" data-act="view-wish" data-k="' + key + '" data-id="' + w.id + '" style="cursor:pointer"><td><div class="tcell">' + thumbs(w) + '<span class="title">' +
+            (w.nom ? esc(w.nom) : '<span class="muted">Jeu à identifier</span>') + (isCollector(w.collector) ? ' <span class="ico gold">⭐</span>' : '') + '</span>' + (w.priorite ? ' <span class="pill e-mauvais">priorité</span>' : '') + '</div></td>' +
+            '<td>' + pill(w.collector) + '</td><td>' + esc(w.date) + '</td><td>' + esc(w.version) + (w.typeEdition ? ' <small class="muted">' + esc(w.typeEdition) + '</small>' : '') + '</td><td>' + esc(w.description) + '</td><td class="nowrap">' + esc(w.prix) + '</td><td>' + w.quantite + '</td>' +
+            '<td class="actions"><button class="btn small" data-act="buy-wish" data-k="' + key + '" data-id="' + w.id + '" title="Acheté ! Ajouter à ma collection">✅</button> <button class="btn small" data-act="edit-wish" data-k="' + key + '" data-id="' + w.id + '">✏️</button> <button class="btn small danger" data-act="del-wish" data-k="' + key + '" data-id="' + w.id + '">🗑</button></td></tr>';
+        });
       });
       h += '</tbody></table></div>';
     }
@@ -707,14 +744,32 @@
 
   /* ---------- 8. Commandes ---------- */
   function orderView() {
+    const om = S.orderMode || 'table', sg = (m, l) => '<button data-act="omode" data-m="' + m + '" class="' + (om === m ? 'on' : '') + '">' + l + '</button>';
     return '<h2 class="page">Précommandes & commandes</h2><p class="sub" id="orderSub"></p>' +
-      '<div class="toolbar"><input id="orderQ" type="search" placeholder="Filtrer…"><span class="spacer"></span><button class="btn primary" data-act="add-order">+ Ajouter</button></div><div id="results"></div>';
+      '<div class="toolbar"><input id="orderQ" type="search" placeholder="Filtrer…"><span class="spacer"></span><div class="seg">' + sg('table', 'Tableau') + sg('cards', 'Cartes') + sg('wall', 'Vitrine') + sg('spine', 'Tranches') + '</div><button class="btn primary" data-act="add-order">+ Ajouter</button></div><div id="results"></div>';
   }
   function paintOrders() {
     const q = ($('#orderQ') || {}).value ? $('#orderQ').value.toLowerCase() : '';
     const list = DB.commandes.filter((o) => !q || JSON.stringify(o, (k, v) => (k === 'image' || k === 'imageEdition' || k === 'tranche' ? undefined : v)).toLowerCase().includes(q));
     const tot = DB.commandes.reduce((s, o) => s + (parseEuro(o.prix) || 0) * (o.quantite || 1), 0);
     $('#orderSub').textContent = DB.commandes.length + ' commandes · total en euros : ' + eur(tot) + ' (les prix en $ ne sont pas additionnés)';
+    const om = S.orderMode || 'table';
+    if (om !== 'table') {
+      const nm = (o) => o.nom || 'Titre à renseigner', sp = (o) => (isCollector(o.collector) ? ' is-special' : '');
+      let h2;
+      if (!list.length) h2 = '<div class="card">Aucune commande.</div>';
+      else if (om === 'wall') h2 = '<div class="wall">' + list.map((o) => '<div class="vit' + sp(o) + '" data-act="view-order" data-id="' + o.id + '" title="' + esc(nm(o)) + '" style="cursor:pointer">' +
+        (o.image ? '<img src="' + esc(o.image) + '" alt="' + esc(o.nom) + '">' : '<span class="vph">' + (o.nom ? esc(o.nom) : '📦') + '</span>') +
+        '<span class="vcap"><b>' + esc(nm(o)) + '</b><small>' + esc(o.statut || '') + (o.prix ? ' · ' + esc(o.prix) : '') + '</small></span></div>').join('') + '</div>';
+      else if (om === 'cards') h2 = '<div class="grid cards">' + list.map((o) => '<div class="game' + sp(o) + '" data-act="view-order" data-id="' + o.id + '">' +
+        '<div class="gcover">' + (o.image ? '<img class="cv card" src="' + esc(o.image) + '" alt="" loading="lazy">' : '<span class="cv ph card">📦</span>') + '</div>' +
+        '<div class="gbody"><h4>' + esc(nm(o)) + (isCollector(o.collector) ? ' <span class="ico gold">⭐</span>' : '') + '</h4>' +
+        '<div class="row">' + pill(o.statut === 'Reçu' ? 'Oui' : o.statut) + (isCollector(o.collector) ? '<span class="pill e-parfait">Collector</span>' : '') + '</div>' +
+        '<p>' + esc([o.site, o.date].filter(Boolean).join(' · ')) + '</p><p><b>' + (o.prix ? esc(o.prix) : '—') + '</b>' + (o.quantite > 1 ? ' · ×' + o.quantite : '') + '</p>' +
+        (o.livraison ? '<p class="muted">🚚 ' + esc(o.livraison) + '</p>' : '') + '</div></div>').join('') + '</div>';
+      else h2 = '<div class="shelf">' + list.map((o) => { const hh = strHash(o.id + (o.nom || '')); return '<div class="sp-cell"><div class="spine' + sp(o) + '" data-act="view-order" data-id="' + o.id + '" title="' + esc(nm(o)) + '" data-gid="o' + o.id + '" data-src="' + esc(o.image || '') + '" style="cursor:pointer;width:' + SPINE_BOX[0] + 'px;height:' + SPINE_BOX[1] + 'px;--sp:hsl(' + (hh % 360) + ',34%,30%)"><span class="sp-top" style="background:#f0be3c"></span><span class="sp-title">' + esc(nm(o)) + '</span><span class="sp-ico">' + (isCollector(o.collector) ? '⭐' : '') + '</span></div></div>'; }).join('') + '</div>';
+      $('#results').innerHTML = h2; if (om === 'spine') paintSpines(); return;
+    }
     let h = '<div class="tablewrap"><table><thead><tr><th>Article</th><th>Statut</th><th>Collector</th><th>Sortie</th><th>Site</th><th>Qté</th><th>Prix</th><th>Prélèvement</th><th>Livraison</th><th></th></tr></thead><tbody>';
     list.forEach((o) => {
       h += '<tr class="' + (isCollector(o.collector) ? 'is-special' : '') + '" data-act="view-order" data-id="' + o.id + '" style="cursor:pointer"><td><div class="tcell">' + thumbs(o) + '<span class="title">' + (o.nom ? esc(o.nom) : '<span class="muted">Titre à renseigner</span>') + (isCollector(o.collector) ? ' <span class="ico gold">⭐</span>' : '') + '</span></div></td><td>' + pill(o.statut === 'Reçu' ? 'Oui' : o.statut) + '</td><td>' + pill(o.collector) + '</td><td>' + esc(o.date) + '</td><td>' + esc(o.site) + '</td><td>' + o.quantite + '</td><td class="n">' + esc(o.prix) + '</td><td>' + esc(o.prelevement) + '</td><td>' + esc(o.livraison) + '</td>' +
@@ -740,9 +795,10 @@
 
   /* ---------- 10. Formulaires ---------- */
   function encodeCanvas(cv) {
-    const w = cv.toDataURL('image/webp', 0.8); /* WebP : léger et garde la transparence */
+    const w = cv.toDataURL('image/webp', 0.85); /* WebP : léger et garde la transparence */
     return w.indexOf('data:image/webp') === 0 ? w : cv.toDataURL('image/png');
   }
+  const IMG_MAX = 760; /* 1.4 : jaquettes enregistrées jusqu'à 760 px (avant : 380) */
   function resizeImage(file, cb, spine) {
     const img = new Image();
     img.onload = () => {
@@ -751,7 +807,7 @@
         if (img.width > img.height * 1.2) { const r = document.createElement('canvas'); r.width = img.height; r.height = img.width; const rx = r.getContext('2d'); rx.translate(r.width, 0); rx.rotate(Math.PI / 2); rx.drawImage(img, 0, 0); src = r; }
         cb(encodeCanvas(fitSpine(src, src.width, src.height))); return;
       }
-      const k = Math.min(1, 380 / Math.max(img.width, img.height));
+      const k = Math.min(1, IMG_MAX / Math.max(img.width, img.height));
       const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
       cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
       cb(encodeCanvas(cv));
@@ -868,7 +924,7 @@
     return n;
   }
   let FORM_OPEN = false, FORM_DIRTY = false;
-  function closeModal() { FORM_OPEN = false; FORM_DIRTY = false; $('#modal').classList.add('hidden'); $('#modalForm').innerHTML = ''; $('.modal-box').classList.remove('wide'); }
+  function closeModal() { LAST_VIEW = null; const ex = $('#modalExpand'); if (ex) ex.classList.add('hidden'); FORM_OPEN = false; FORM_DIRTY = false; $('#modal').classList.add('hidden'); $('#modalForm').innerHTML = ''; $('.modal-box').classList.remove('wide'); }
   /* Fermeture « douce » (clic à côté, Échap, croix) : un formulaire modifié demande confirmation, un clic à côté ne le ferme jamais */
   function softClose(outside) {
     if (FORM_OPEN) { if (outside) return; if (FORM_DIRTY && !confirm('Fermer sans enregistrer ? Ce que tu as saisi sera perdu.')) return; }
@@ -898,7 +954,8 @@
       { k: 'licence', label: 'Licence / série', type: 'choice', opt: 'licences' },
       { k: 'version', label: 'Version', type: 'choice', opt: 'versions' },
       { k: 'typeEdition', label: 'Édition', type: 'choice', opt: 'editions' },
-      { k: 'langueBoite', label: 'Langue de la boîte', type: 'choice', opt: 'langues', hideIf: 'demat' },
+      { k: 'autreLangue', label: '🌍 Boîte dans une autre langue que la version', type: 'check', hideIf: 'demat' },
+      { k: 'langueBoite', label: 'Langue de la boîte', type: 'choice', opt: 'langues', showIf: 'autreLangue', hideIf: 'demat' },
       { k: 'support', label: c.support, type: 'choice', opt: 'etats', hideIf: ['demat', 'boiteSeule'] },
       { k: 'boite', label: 'Boîte', type: 'choice', opt: 'etats', hideIf: 'demat' },
       { k: 'notice', label: 'Notice', type: 'choice', opt: 'notices', hideIf: 'demat' },
@@ -907,7 +964,7 @@
       { k: 'exemplaire', label: 'Exemplaire', ph: 'ex. Exemplaire 2 (si tu en as plusieurs)' },
       { k: 'quantite', label: 'Quantité', type: 'number' },
       { k: 'prixEstime', label: 'Prix estimé (€)', type: 'number' },
-      { k: 'achat', label: 'Prix d\'achat - Magasin', ph: 'ex. 25€ - Cash Express' },
+      { k: 'achat', label: 'Prix d\'achat & Magasin', ph: 'ex. 25€ - Cash Express' },
       { k: 'anneeSortie', label: 'Année de sortie' }, { k: 'anneeAchat', label: 'Année d\'achat' },
       { k: 'test', label: 'Test', list: ['Jeu Fonctionnel', 'A tester'] },
       { k: 'desc100', label: 'Objectif / avancement 100 %', list: ['Un jour je le ferais à 100%', 'Pas prévu de 100%'] },
@@ -926,13 +983,16 @@
     const c = consoleById(cid);
     const isNew = !gid;
     const g = isNew ? Object.assign({ support: c.support === 'CD' ? 'Neuf' : 'Très Bon Etat', quantite: 1 }, pre || {}) : c.games.find((x) => x.id === gid);
-    const vals = Object.assign({}, g, { demat: isDemat(g) || !!(pre && pre.demat) });
+    const vals = Object.assign({}, g, { demat: isDemat(g) || !!(pre && pre.demat), autreLangue: !!(g.langueBoite || (pre && pre.langueBoite)) });
     openForm(isNew ? 'Ajouter un jeu – ' + c.nom : 'Modifier le jeu', gameFields(c), vals, (v) => {
       if (v.lien) v.demat = true;
       const wasBox = !isNew && g.boiteSeule;
       if (v.demat) { v.support = 'Démat'; v.boite = ''; v.notice = ''; v.qualite = ''; v.gamekey = false; v.boiteSeule = false; v.langueBoite = ''; }
       else if (v.boiteSeule) { v.support = ''; v.gamekey = false; }
       else if (v.support === 'Démat' || (wasBox && !v.support)) v.support = 'Très Bon Etat';
+      if (!v.autreLangue) v.langueBoite = '';
+      delete v.autreLangue;
+      if (/collector/i.test(v.typeEdition || '')) { v.special = true; v.typeEdition = ''; }
       delete v.demat;
       v.prixAchat = parseEuro(v.achat);
       if (v.licence && DB.options.licences.indexOf(v.licence) < 0) DB.options.licences.push(v.licence);
@@ -954,7 +1014,7 @@
     const stale = g.prixEstime != null && isStale(g);
     return '<div class="dsec"><div class="dsechead"><h4>Valeur et achat</h4><a class="btn small" target="_blank" rel="noopener" href="https://www.pricecharting.com/search-products?type=prices&q=' + encodeURIComponent((g.nom || '') + ' ' + c.nom) + '">🔎 Voir sur PriceCharting</a></div><div class="etats">' +
       (HIDE_PRICE ? '' : '<div class="etat plain big"><i>💰</i><div><span>Prix estimé</span><b>' + eur(g.prixEstime) + '</b><small class="pdate' + (stale ? ' old' : '') + '">' + (g.prixDate ? (stale ? '⏳ ' : '') + 'mis à jour le ' + fdate(g.prixDate) : 'date de mise à jour non renseignée') + '</small></div></div>') +
-      (READONLY ? '' : '<div class="etat plain"><i>🛒</i><div><span>Acheté</span><b>' + esc(g.achat || '—') + '</b></div></div>') +
+      (READONLY ? '' : '<div class="etat plain"><i>🛒</i><div><span>Prix d\'achat & Magasin</span><b>' + esc(g.achat || '—') + '</b></div></div>') +
       '<div class="etat plain"><i>🔢</i><div><span>Quantité</span><b>' + esc(g.quantite) + '</b></div></div></div>' + histList(g) + '</div>';
   }
   function gMore(g) {
@@ -983,9 +1043,8 @@
       '<div class="dsubsec"><h4>État de l\'exemplaire</h4>' + gStates(c, g) + '</div></div></div>' + gValue(c, g) + gMore(g) +
       '<div class="form-actions"><button type="button" class="btn danger" data-act="del-game" data-c="' + cid + '" data-id="' + gid + '">Supprimer</button>' +
       (READONLY ? '' : '<button type="button" class="btn" data-act="add-copy" data-c="' + cid + '" data-id="' + gid + '">➕ Autre exemplaire</button>') +
-      '<a class="btn" href="#/game/' + cid + '/' + gid + '" data-act="open-vitrine">🔍 Agrandissement</a>' +
       '<button type="button" class="btn primary" data-act="edit-game" data-c="' + cid + '" data-id="' + gid + '">Modifier</button></div>';
-    showModal('', h, true);
+    showModal('', h, true, '#/game/' + cid + '/' + gid);
   }
 
   /* ---------- Fiche vitrine : une page par jeu, grande jaquette ---------- */
@@ -1003,7 +1062,10 @@
     return h;
   }
 
-  function showModal(title, html, wide) {
+  let LAST_VIEW = null;
+  function showModal(title, html, wide, expandHref, isZoom) {
+    if (!isZoom) LAST_VIEW = { title, html, wide, expandHref };
+    const ex = $('#modalExpand'); if (ex) { if (expandHref) { ex.href = expandHref; ex.classList.remove('hidden'); } else ex.classList.add('hidden'); }
     $('#modalTitle').textContent = title;
     FORM_OPEN = false; FORM_DIRTY = false; $('.modal-box').classList.toggle('wide', !!wide);
     $('#modalForm').onsubmit = (e) => e.preventDefault();
@@ -1023,22 +1085,90 @@
     showModal('', h, true);
   }
 
-  const wishFields = () => [
-    { k: 'nom', label: 'Nom du jeu', wide: true }, { k: 'section', label: 'Catégorie (ex. Steelbooks, Console & Accessoires)' }, { k: 'collector', label: 'Édition collector', list: ['Oui', 'Non'] },
-    { k: 'date', label: 'Date de sortie' }, { k: 'version', label: 'Version' }, { k: 'description', label: 'Description', wide: true },
-    { k: 'prix', label: 'Estimation prix d\'achat (ex. 20 - 30€)' }, { k: 'quantite', label: 'Quantité', type: 'number' }, { k: 'priorite', label: 'Prioritaire ?', type: 'select', opts: ['Non', 'Oui'] },
-    { k: 'image', label: 'Photo / jaquette', type: 'image', wide: true }, { k: 'imageEdition', label: 'Photo de l\'édition collector', type: 'image', wide: true },
-  ];
-  function editWish(key, id) {
+  const wishFields = (key) => {
+    const l = DB.wishlists[key] || [], cons = [];
+    l.forEach((w) => { if (w.groupeLabel && cons.indexOf(w.groupeLabel) < 0) cons.push(w.groupeLabel); });
+    DB.consoles.forEach((c) => { if (cons.indexOf(c.nom) < 0) cons.push(c.nom); });
+    const cats = [];
+    Object.keys(DB.wishCats).filter((k) => k.indexOf(key + '|') === 0).forEach((k) => DB.wishCats[k].forEach((x) => { if (cats.indexOf(x) < 0) cats.push(x); }));
+    l.forEach((w) => { if (w.cat && cats.indexOf(w.cat) < 0) cats.push(w.cat); });
+    return [
+      { k: 'nom', label: 'Nom du jeu', wide: true },
+      { k: 'groupeLabel', label: '🎮 Console', ph: 'ex. Mega Drive', list: cons },
+      { k: 'cat', label: 'Catégorie de la console (facultatif)', ph: 'ex. Steelbooks, Accessoires…', list: cats },
+      { k: 'licence', label: 'Licence / série', type: 'choice', opt: 'licences' },
+      { k: 'version', label: 'Version', type: 'choice', opt: 'versions' },
+      { k: 'typeEdition', label: 'Édition', type: 'choice', opt: 'editions' },
+      { k: 'autreLangue', label: '🌍 Boîte dans une autre langue que la version', type: 'check' },
+      { k: 'langueBoite', label: 'Langue de la boîte', type: 'choice', opt: 'langues', showIf: 'autreLangue' },
+      { k: 'demat', label: '☁️ Version dématérialisée', type: 'check' },
+      { k: 'date', label: 'Date de sortie' },
+      { k: 'prix', label: 'Estimation prix d\'achat', ph: 'ex. 20 - 30€' }, { k: 'quantite', label: 'Quantité', type: 'number' },
+      { k: 'priorite', label: 'Prioritaire ?', type: 'select', opts: ['Non', 'Oui'] },
+      { k: 'special', label: '⭐ Édition spéciale / collector', type: 'check' },
+      { k: 'editionNote', label: 'Détail de l\'édition', ph: 'ex. Steelbook, Day One…', showIf: 'special', wide: true },
+      { k: 'imageEdition', label: 'Photo de l\'édition spéciale', type: 'image', showIf: 'special', wide: true },
+      { k: 'contenu', label: 'Jeux contenus (2 en 1, compilation)', type: 'textarea', ph: 'Un jeu par ligne', wide: true },
+      { k: 'description', label: 'Description / notes', type: 'textarea', wide: true },
+      { k: 'image', label: 'Jaquette / photo', type: 'image', wide: true },
+    ];
+  };
+  function editWish(key, id, preBand) {
     const l = DB.wishlists[key], isNew = !id;
-    const w = isNew ? { quantite: 1, section: '', collector: 'Non', groupe: l.length ? l[l.length - 1].groupe : 0, groupeLabel: l.length ? l[l.length - 1].groupeLabel : '' } : l.find((x) => x.id === id);
-    openForm(isNew ? 'Ajouter à la wishlist' : 'Modifier', wishFields(), Object.assign({}, w, { priorite: w.priorite ? 'Oui' : 'Non' }), (v) => {
+    const last = l.length ? l[l.length - 1] : null;
+    const w = isNew ? { quantite: 1, collector: 'Non', groupe: last ? last.groupe : 0, groupeLabel: preBand != null ? preBand : (last ? last.groupeLabel : ''), cat: '' } : l.find((x) => x.id === id);
+    const vals = Object.assign({}, w, { priorite: w.priorite ? 'Oui' : 'Non', special: isCollector(w.collector), autreLangue: !!w.langueBoite, demat: !!w.demat });
+    openForm(isNew ? 'Ajouter à la wishlist' : 'Modifier', wishFields(key), vals, (v) => {
       v.priorite = v.priorite === 'Oui';
+      v.collector = (v.special || /collector/i.test(v.typeEdition || '')) ? 'Oui' : 'Non'; if (v.collector === 'Oui') v.special = true;
+      if (/collector/i.test(v.typeEdition || '')) v.typeEdition = '';
+      if (!v.autreLangue) v.langueBoite = ''; delete v.autreLangue; delete v.special;
       const r = parseRange(v.prix); v.prixMin = r[0]; v.prixMax = r[1];
-      if (isNew) { v.id = uid(); v.groupe = w.groupe; v.groupeLabel = w.groupeLabel; l.push(v); } else Object.assign(w, v);
+      /* même console = même bande ; nouvelle console = nouvelle bande */
+      const same = l.find((x) => x.groupeLabel && plain(x.groupeLabel) === plain(v.groupeLabel));
+      v.groupe = same ? same.groupe : l.reduce((m, x) => Math.max(m, x.groupe || 0), -1) + 1;
+      if (v.groupeLabel && v.cat) { const ck = key + '|L|' + plain(v.groupeLabel); DB.wishCats[ck] = DB.wishCats[ck] || []; if (DB.wishCats[ck].indexOf(v.cat) < 0) DB.wishCats[ck].push(v.cat); }
+      v.v14 = 1;
+      if (isNew) { v.id = uid(); l.push(v); } else Object.assign(w, v);
       save(); renderNav(); refresh(); toast('Wishlist mise à jour');
     });
   }
+  /* Bandes (consoles) d'une wishlist : renommer, catégories */
+  const bandItems = (key, bk) => DB.wishlists[key].filter((w) => (w.groupeLabel ? 'L|' + plain(w.groupeLabel) : 'G|' + (w.groupe || 0)) === bk);
+  function bandRename(key, bk) {
+    const its = bandItems(key, bk); if (!its.length) return;
+    const old = its[0].groupeLabel || '';
+    openForm('Console de ce groupe', [{ k: 'nom', label: 'Nom de la console', wide: true, ph: 'ex. Mega Drive', list: DB.consoles.map((c) => c.nom) }], { nom: old }, (v) => {
+      const nom = (v.nom || '').trim(); snap('Renommage du groupe ' + (old || '(sans nom)'));
+      const same = DB.wishlists[key].find((x) => x.groupeLabel && plain(x.groupeLabel) === plain(nom) && its.indexOf(x) < 0);
+      const g = same ? same.groupe : its[0].groupe;
+      its.forEach((w) => { w.groupeLabel = nom; w.groupe = g; });
+      if (old && DB.wishCats[key + '|L|' + plain(old)] && nom) { const ok = key + '|L|' + plain(old), nk = key + '|L|' + plain(nom); if (ok !== nk) { DB.wishCats[nk] = (DB.wishCats[nk] || []).concat(DB.wishCats[ok].filter((x) => (DB.wishCats[nk] || []).indexOf(x) < 0)); delete DB.wishCats[ok]; } }
+      save(); renderNav(); refresh(); toast('Console enregistrée');
+    });
+  }
+  function bandCats(key, bk) {
+    const its = bandItems(key, bk); if (!its.length) return;
+    const ck = key + '|' + bk, cats = () => { const a = (DB.wishCats[ck] || []).slice(); its.forEach((w) => { if (w.cat && a.indexOf(w.cat) < 0) a.push(w.cat); }); return a; };
+    const paint = () => {
+      const l = cats(), n = (c) => bandItems(key, bk).filter((w) => w.cat === c).length;
+      showModal('Catégories · ' + (its[0].groupeLabel || 'ce groupe'), '<p class="muted" style="margin:0 0 10px">Les catégories rangent les jeux à l\'intérieur de cette console (ex. Steelbooks, Accessoires). Elles sont propres à cette console.</p><div class="rmchips">' +
+        (l.map((c) => '<span class="rmchip">' + esc(c) + ' <small class="muted">(' + n(c) + ')</small> <button type="button" data-act="cat-ren" data-c="' + esc(c) + '" title="Renommer">✏️</button><button type="button" data-act="cat-del" data-c="' + esc(c) + '" title="Retirer">✕</button></span>').join('') || '<span class="muted">Aucune catégorie</span>') + '</div>' +
+        '<div class="addbox" style="display:flex;margin-top:12px"><input type="text" id="catNew" placeholder="Nouvelle catégorie…"><button type="button" class="btn small primary" data-act="cat-add">Ajouter</button></div>' +
+        '<div class="form-actions"><button type="button" class="btn primary" data-act="cat-close">Terminé</button></div>', false);
+      FORM_OPEN = true;
+      const inp = $('#catNew'); if (inp) inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); BANDCAT.add(); } };
+    };
+    BANDCAT = {
+      paint,
+      add() { const i = $('#catNew'), v = (i.value || '').trim(); if (!v) return; DB.wishCats[ck] = DB.wishCats[ck] || []; if (DB.wishCats[ck].indexOf(v) < 0) DB.wishCats[ck].push(v); save(); paint(); },
+      ren(c) { const v = (prompt('Nouveau nom de la catégorie « ' + c + ' » :', c) || '').trim(); if (!v || v === c) return; snap('Renommage de catégorie'); its.forEach((w) => { if (w.cat === c) w.cat = v; }); DB.wishCats[ck] = (DB.wishCats[ck] || []).map((x) => (x === c ? v : x)); save(); paint(); },
+      del(c) { const n = its.filter((w) => w.cat === c).length; if (!confirm('Retirer la catégorie « ' + c + ' » ?' + (n ? '\n' + n + ' jeu' + (n > 1 ? 'x' : '') + ' ne sera plus rangé dans une catégorie (aucun jeu n\'est supprimé).' : ''))) return; snap('Retrait de catégorie'); its.forEach((w) => { if (w.cat === c) w.cat = ''; }); DB.wishCats[ck] = (DB.wishCats[ck] || []).filter((x) => x !== c); save(); paint(); },
+      close() { closeModal(); refresh(); },
+    };
+    paint();
+  }
+  let BANDCAT = null;
   function editOrder(id) {
     const isNew = !id, o = isNew ? { quantite: 1, statut: 'Précommande', collector: 'Oui' } : DB.commandes.find((x) => x.id === id);
     openForm(isNew ? 'Ajouter une commande' : 'Modifier la commande', [
@@ -1080,8 +1210,11 @@
     const c = consoleById(cid), isNew = !mid;
     const m = isNew ? {} : c.machines.find((x) => x.id === mid);
     openForm(isNew ? 'Ajouter une console – ' + c.nom : 'Modifier la console', [
-      { k: 'nom', label: 'Nom / modèle (ex. Mega Drive 2)', wide: true }, { k: 'achat', label: 'Provenance / prix d\'achat (ex. 50€ - Cash Express)' }, { k: 'valeur', label: 'Valeur estimée (€)', type: 'number' },
+      { k: 'nom', label: 'Nom / modèle (ex. Mega Drive 2)', wide: true }, { k: 'achat', label: 'Prix d\'achat & Magasin', ph: 'ex. 50€ - Cash Express' }, { k: 'valeur', label: 'Valeur estimée (€)', type: 'number' },
       { k: 'serie', label: 'Numéro de série' }, { k: 'modele', label: 'Référence du modèle' },
+      { k: 'special', label: '⭐ Console collector / édition limitée', type: 'check' },
+      { k: 'editionNote', label: 'Détail de l\'édition', ph: 'ex. Pack Pokémon, coloris limité…', showIf: 'special', wide: true },
+      { k: 'imageEdition', label: 'Photo du contenu de la boîte', type: 'image', showIf: 'special', wide: true },
       { k: 'note', label: 'Détails (boîte, manettes, jeu inclus…)', type: 'textarea', wide: true },
       { k: 'image', label: 'Photo de la console (PNG sans fond conseillé)', type: 'image', wide: true }], m, (v) => {
       if (v.valeur != null && Number(v.valeur) !== Number(m.valeur)) v.valeurDate = Date.now();
@@ -1180,13 +1313,15 @@
     const col = isCollector(src.collector), yr = (String(src.date || '').match(/(19|20)\d\d/) || [])[0] || '';
     const pre = {
       nom: src.nom || '', version: src.version || '', image: src.image || '', imageEdition: src.imageEdition || '', special: col,
-      editionNote: col ? (kind === 'wish' ? (src.description || '') : (/^oui$/i.test(src.collector) ? '' : src.collector)) : '',
+      licence: src.licence || '', typeEdition: src.typeEdition || '', langueBoite: src.langueBoite || '', contenu: src.contenu || '', demat: !!src.demat,
+      notes: kind === 'wish' && !col ? (src.description || '') : '',
+      editionNote: col ? (kind === 'wish' ? (src.editionNote || src.description || '') : (/^oui$/i.test(src.collector) ? '' : src.collector)) : '',
       anneeSortie: yr, anneeAchat: String(new Date().getFullYear()), quantite: src.quantite || 1,
       achat: kind === 'order' ? [src.prix, src.site].filter(Boolean).join(' - ') : '',
       prixEstime: kind === 'wish' ? (src.prixMax || src.prixMin || null) : null,
     };
-    const hay = [src.nom, src.description, src.version, src.section].join(' ').toLowerCase();
-    const guess = (DB.consoles.find((c) => hay.indexOf(c.nom.toLowerCase()) >= 0) || consoleById(route()[1]) || DB.consoles[0]).id;
+    const hay = [src.nom, src.description, src.version, src.groupeLabel, src.cat].join(' ').toLowerCase();
+    const guess = (DB.consoles.find((c) => src.groupeLabel && plain(c.nom) === plain(src.groupeLabel)) || DB.consoles.find((c) => hay.indexOf(c.nom.toLowerCase()) >= 0) || consoleById(route()[1]) || DB.consoles[0]).id;
     openForm('Acheté ! Dans quelle console ranger ce jeu ?', [{ k: 'cid', label: 'Console', type: 'select', opts: DB.consoles.map((c) => c.id), names: DB.consoles.map((c) => c.nom) }], { cid: guess }, (v) => {
       editGame(v.cid, null, pre, () => {
         if (kind === 'wish') DB.wishlists[key] = DB.wishlists[key].filter((x) => x.id !== id); else DB.commandes = DB.commandes.filter((x) => x.id !== id);
@@ -1209,7 +1344,7 @@
       if (i >= items.length) { save(); router(); toast(items.length ? 'Photos optimisées : ' + Math.max(0, Math.round((before - usage()) / 1024)) + ' Ko gagnés' : 'Aucune photo à optimiser'); return; }
       const it = items[i++], img = new Image();
       img.onload = () => {
-        const k = Math.min(1, 380 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        const k = Math.min(1, IMG_MAX / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
         const u = encodeCanvas(cv); if (u.length < it[0][it[1]].length) it[0][it[1]] = u; next();
       };
@@ -1788,6 +1923,7 @@
   function aboutView() {
     const g = (t, body) => '<details class="guide"><summary>' + t + '</summary>' + body + '</details>';
     const log = [
+      ['1.4', 'Nom Pixelthèque (cliquable : retour au tableau de bord) · wishlists regroupées par console avec catégories par console, formulaire complet et bouton + · commandes en cartes / vitrine / tranches · consoles collector · jaquettes plus grandes avec retour au jeu · bouton d\'agrandissement · collector = une seule case · exemplaires boîte / loose ne sont plus des doublons'],
       ['1.3', 'Nouveau logo · champs Édition et Langue de la boîte · éditions différentes = pas de doublon, et chacune compte dans la complétion par licence · « Boîte seule » (non comptée dans tes jeux) · cartouches 2 en 1 avec la liste des jeux · choix de listes retirables (bouton −) · Notice en Oui / Non'],
       ['1.2', 'Exemplaires multiples avec états différents · fenêtre d\'ajout protégée contre les clics accidentels · tranches de taille uniforme · logos qui suivent le mode jour / nuit · Vitrine ouvre la fiche + bouton Agrandissement · statistiques réordonnables · formulaires harmonisés'],
       ['1.1', 'Tranches réelles des jeux · éditions (Choix des joueurs, Platinum…) détectées comme doublons avec fusion · jeux liés (version Switch 2 débloquée par la cartouche Switch 1) · logos Monochrome pour toutes les consoles · tri par date de sortie · colonne des cases resserrée · couleur Nintendo uniforme'],
@@ -1800,7 +1936,7 @@
       ['0.1 – 0.4', 'Tableau de bord, consoles, jeux, wishlists, commandes, recherche, thème sombre'],
     ];
     return '<h2 class="page">À propos</h2>' +
-      '<div class="card aboutcard"><div class="aboutv"><b>Collection Fazerbleu</b><span class="pill e-parfait">version ' + esc(APP_VERSION) + '</span></div>' +
+      '<div class="card aboutcard"><div class="aboutv"><b>Pixelthèque</b><span class="pill e-parfait">version ' + esc(APP_VERSION) + '</span></div>' +
       '<p class="muted" style="margin:6px 0 0">Application personnelle pour gérer une collection de jeux vidéo. Tes données restent dans ton navigateur (' + (useIdb ? 'IndexedDB' : 'stockage local') + ') et dans ton cloud privé : le site lui-même n\'en contient aucune.</p></div>' +
       '<div class="card"><h3>Nouveautés</h3>' + log.map((x) => '<div class="chlog"><b>' + x[0] + '</b><span>' + esc(x[1]) + '</span></div>').join('') + '</div>' +
       '<div class="card"><h3>Petit guide</h3>' +
@@ -1885,9 +2021,11 @@
   function editionInfo(g) {
     let t = plain((g.nom || '') + ' ' + (g.version || '')).replace(/['’]/g, ''), lab = [];
     EDITIONS.forEach((e) => { const had = e[0].test(t); e[0].lastIndex = 0; if (had) { if (e[1]) lab.push(e[1]); t = t.replace(e[0], ' '); } });
-    return { key: t.replace(/[^a-z0-9]+/g, ''), label: g.typeEdition || lab.join(' + ') || 'Standard' };
+    const sp = !!g.special || /collector/i.test(g.typeEdition || '');
+    return { key: t.replace(/[^a-z0-9]+/g, ''), sp, label: g.typeEdition || lab.join(' + ') || (sp ? 'Collector' : 'Standard') };
   }
-  const sameEd = (a, b) => { const x = editionInfo(a), y = editionInfo(b); return x.key === y.key && plain(x.label) === plain(y.label); };
+  const sameEd = (a, b) => { const x = editionInfo(a), y = editionInfo(b); return x.key === y.key && plain(x.label) === plain(y.label) && x.sp === y.sp; };
+  const isBoxed = (g) => !(g.boite === 'Non') && !g.boiteSeule;
   /* Jeux contenus dans une cartouche multi-jeux : une ligne = « Titre » ou « Titre | Licence » */
   const compilItems = (g) => String(g.contenu || '').split(/\n/).map((l) => l.trim()).filter(Boolean).map((l) => { const [t, li] = l.split('|').map((x) => x.trim()); return { t, l: li || g.licence || '' }; });
   const hasLic = (g, L) => g.licence === L || compilItems(g).some((it) => it.l === L);
@@ -1895,7 +2033,7 @@
     const out = [];
     DB.consoles.forEach((c) => {
       const m = {};
-      c.games.forEach((g) => { if (!g.nom) return; if (g.boiteSeule) return; const e = editionInfo(g), k = e.key + '|' + plain(e.label) + '|' + (isDemat(g) ? 'd' : 'p') + '|' + plain(g.exemplaire || ''); (m[k] = m[k] || []).push({ g, label: e.label, ex: plain(g.nom + '|' + (g.version || '')).replace(/[^a-z0-9|]+/g, '') }); });
+      c.games.forEach((g) => { if (!g.nom) return; if (g.boiteSeule) return; const e = editionInfo(g), k = e.key + '|' + plain(e.label) + '|' + (e.sp ? 's' : 'n') + '|' + (isDemat(g) ? 'd' : (isBoxed(g) ? 'pb' : 'pl')) + '|' + plain(g.exemplaire || ''); (m[k] = m[k] || []).push({ g, label: e.label, ex: plain(g.nom + '|' + (g.version || '')).replace(/[^a-z0-9|]+/g, '') }); });
       Object.keys(m).forEach((k) => { if (m[k].length > 1) { const l = m[k].map((x) => x.g), labels = m[k].map((x) => x.label); out.push({ c, l, labels, same: m[k].every((x) => x.ex === m[k][0].ex) }); } });
     });
     return out;
@@ -1944,12 +2082,13 @@
     if (e.target.closest('.chk')) return;
     const t = e.target.closest('[data-act]'); if (!t) return;
     const d = t.dataset;
-    if (READONLY && ['mode', 'sort', 'zoom', 'view-game', 'vswap', 'open-vitrine', 'tab', 'wmode', 'view-wish', 'preset', 'all-tab', 'all-lic', 'all-more'].indexOf(d.act) < 0) { e.preventDefault(); return; }
+    if (READONLY && ['mode', 'sort', 'zoom', 'zoomback', 'view-game', 'vswap', 'open-vitrine', 'tab', 'wmode', 'omode', 'view-order', 'view-wish', 'preset', 'all-tab', 'all-lic', 'all-more'].indexOf(d.act) < 0) { e.preventDefault(); return; }
     if (t.tagName === 'A' && (d.act === 'view-game' || d.act === 'view-wish')) e.preventDefault();
     switch (d.act) {
       case 'mode': S.mode = d.m; refresh(); break;
       case 'sort': { const id = route()[1], s = S.sort[id]; S.sort[id] = !s || s.key !== d.k ? { key: d.k, dir: 1 } : (s.dir === 1 ? { key: d.k, dir: -1 } : null); if (!S.sort[id]) delete S.sort[id]; paintConsole(); break; }
-      case 'zoom': showModal('', '<img class="zoomimg" src="' + esc(d.src) + '" alt="">', true); break;
+      case 'zoom': showModal('', '<img class="zoomimg" data-act="zoomback" title="Touche l\'image pour revenir" src="' + esc(d.src) + '" alt="">', true, null, true); break;
+      case 'zoomback': if (LAST_VIEW) showModal(LAST_VIEW.title, LAST_VIEW.html, LAST_VIEW.wide, LAST_VIEW.expandHref); else closeModal(); break;
       case 'add-game': editGame(d.id, null, tabOf(consoleById(d.id)) === 'demat' ? { demat: true } : null); break;
       case 'edit-game': editGame(d.c, d.id); break;
       case 'view-game': viewGame(d.c, d.id); break;
@@ -1958,8 +2097,15 @@
       case 'edit-machine': editMachine(d.c, d.id); break;
       case 'del-machine': delConfirm('Supprimer cette console du matériel ?', () => { const c = consoleById(d.c); c.machines = c.machines.filter((m) => m.id !== d.id); }); break;
       case 'add-wish': editWish(d.k, null); break;
+      case 'band-add': { const its = bandItems(d.k, d.b); editWish(d.k, null, its.length ? its[0].groupeLabel || '' : ''); break; }
+      case 'band-rename': bandRename(d.k, d.b); break;
+      case 'band-cats': bandCats(d.k, d.b); break;
+      case 'cat-add': BANDCAT && BANDCAT.add(); break;
+      case 'cat-ren': BANDCAT && BANDCAT.ren(d.c); break;
+      case 'cat-del': BANDCAT && BANDCAT.del(d.c); break;
+      case 'cat-close': BANDCAT && BANDCAT.close(); break;
       case 'edit-wish': editWish(d.k, d.id); break;
-      case 'view-wish': { const w = DB.wishlists[d.k].find((x) => x.id === d.id); viewItem(w.nom ? esc(w.nom) : 'Jeu à identifier', [w.section, w.groupeLabel].filter(Boolean).join(' · '), w, [['Édition collector', w.collector], ['Sortie', w.date], ['Version', w.version], ['Description', w.description], ['Estimation', w.prix], ['Quantité', w.quantite]], 'edit-wish', 'del-wish', ' data-k="' + d.k + '"', 'buy-wish'); break; }
+      case 'view-wish': { const w = DB.wishlists[d.k].find((x) => x.id === d.id); viewItem(w.nom ? esc(w.nom) : 'Jeu à identifier', [w.groupeLabel, w.cat].filter(Boolean).join(' · '), w, [['Édition collector', w.collector], ['Détail de l\'édition', w.editionNote], ['Licence', w.licence], ['Sortie', w.date], ['Version', w.version], ['Édition', w.typeEdition], ['Langue de la boîte', w.langueBoite], ['Description', w.description], ['Estimation', w.prix], ['Quantité', w.quantite]], 'edit-wish', 'del-wish', ' data-k="' + d.k + '"', 'buy-wish'); break; }
       case 'del-wish': delConfirm('Supprimer cette ligne ?', () => { DB.wishlists[d.k] = DB.wishlists[d.k].filter((w) => w.id !== d.id); }); break;
       case 'add-order': editOrder(null); break;
       case 'edit-order': editOrder(d.id); break;
@@ -2032,6 +2178,7 @@
       case 'move-console': moveConsole(d.c, Number(d.d)); break;
       case 'logostyle': DB.logoStyle = d.m; save(); renderNav(); router(); break;
       case 'wmode': S.wishMode = d.m; refresh(); break;
+      case 'omode': S.orderMode = d.m; router(); break;
       case 'new-wishlist':
         openForm('Nouvelle wishlist', [{ k: 'nom', label: 'Nom de la wishlist (ex. Mario, PS5, Cadeaux…)', wide: true }], {}, (v) => {
           const nom = (v.nom || '').trim(); if (!nom) return;

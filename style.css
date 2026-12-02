@@ -722,3 +722,31 @@ html[data-theme=light] .logo.lauto.ltone img,html[data-theme=light] .tlogo.lauto
 .rmchip{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:999px;background:var(--card2,rgba(128,128,128,.15));font-size:.85rem}
 .rmchip button{border:0;background:rgba(224,80,63,.2);color:#e0503f;border-radius:50%;width:20px;height:20px;line-height:18px;cursor:pointer;padding:0;font-size:.75rem}
 .rmchip button:hover{background:#e0503f;color:#fff}
+
+/* ===== V1.4 ===== */
+.nowrap{white-space:nowrap}
+.topbar h1 .brand{color:inherit;text-decoration:none;cursor:pointer}
+.topbar h1 .brand:hover{opacity:.85}
+.sidebar h3.navh{display:flex;align-items:center;justify-content:space-between}
+.navplus{border:1px solid var(--line);background:var(--panel);color:var(--text);width:22px;height:22px;line-height:18px;border-radius:50%;cursor:pointer;font-size:16px;padding:0}
+.navplus:hover{border-color:var(--accent);background:var(--accent);color:#fff}
+.modal-btns{display:flex;align-items:center;gap:4px}
+.modal-btns .icon-btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:var(--text);min-width:34px;min-height:34px}
+.modal-btns .hidden{display:none}
+.zoomimg{cursor:pointer}
+.cardband{margin-top:10px}
+.bandline{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.bandctl{display:inline-flex;gap:6px;align-items:center}
+.catband{flex-basis:100%;width:100%;grid-column:1/-1;font-size:13px;font-weight:700;color:var(--muted);padding:2px 6px;border-bottom:1px dashed var(--line);margin-top:4px}
+tr.catrow td{background:rgba(128,128,128,.08);font-size:12px;font-weight:700;color:var(--muted);cursor:default}
+.addbox input{flex:1;min-width:0}
+/* Console collector : mêmes reflets dorés que les jeux */
+.machine.is-special{position:relative;overflow:hidden;border:1px solid #f0be3c;background:linear-gradient(135deg,rgba(240,190,60,.2),var(--panel2) 60%);box-shadow:0 0 0 1px rgba(240,190,60,.35),0 6px 22px rgba(240,190,60,.15)}
+.machine.is-special::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 38%,rgba(255,214,102,.30) 50%,transparent 62%);transform:translateX(-130%);animation:sweep 6s ease-in-out infinite}
+.machine.is-special:hover{box-shadow:0 0 0 2px #ffd166,0 12px 30px rgba(240,190,60,.45)}
+.machine .mbox{flex:none;width:150px;text-align:center}
+.machine .mbox .mimg{max-width:100%;max-height:110px;border-radius:6px}
+.machine .mbox small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+@media (max-width:560px){.machine .mbox{width:100%}}
+@media (prefers-reduced-motion:reduce){.machine.is-special::after{animation:none!important;display:none}}
+html[data-theme=light] .machine.is-special{background:linear-gradient(135deg,rgba(240,190,60,.25),#fff 60%)}

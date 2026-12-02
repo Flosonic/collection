@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Collection Jeux Vidéo – Fazerbleu</title>
+  <title>Pixelthèque</title>
   <meta name="theme-color" content="#12151d">
   <meta name="robots" content="noindex, nofollow">
   <link rel="manifest" href="manifest.json">
@@ -16,7 +16,7 @@
 <body>
   <header class="topbar">
     <button id="menuBtn" class="icon-btn" aria-label="Menu">☰</button>
-    <h1>🎮 Collection <span>Fazerbleu</span><img class="brandgif" src="images/sonic.gif" alt="" onerror="this.remove()"></h1>
+    <h1><a class="brand" href="#/dashboard" title="Retour au tableau de bord">🎮 Pixel<span>thèque</span></a><img class="brandgif" src="images/sonic.gif" alt="" onerror="this.remove()"></h1>
     <input id="globalSearch" type="search" placeholder="Rechercher partout (titre, notes, magasin…)">
     <div class="topbtns"><button id="themeBtn" class="icon-btn" aria-label="Changer de thème">☀️</button><button class="btn small" data-act="new-console"><span class="lbl">Nouvelle console</span><span class="ico">🕹</span></button><button class="btn small primary" data-act="new-game"><span class="lbl">Nouveau jeu</span><span class="ico">🎮</span></button></div>
   </header>
@@ -26,7 +26,7 @@
 
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
-      <div class="modal-head"><h2 id="modalTitle"></h2><button class="icon-btn" id="modalClose" aria-label="Fermer">✕</button></div>
+      <div class="modal-head"><h2 id="modalTitle"></h2><div class="modal-btns"><a id="modalExpand" class="icon-btn hidden" href="#" data-act="open-vitrine" title="Agrandir (page du jeu)" aria-label="Agrandir"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/><path d="M13 4h7v7"/><path d="M20 4l-9 9"/></svg></a><button class="icon-btn" id="modalClose" aria-label="Fermer">✕</button></div></div>
       <form id="modalForm"></form>
     </div>
   </div>
