@@ -1,0 +1,72 @@
+/* Pixelthèque – confort smartphone (iPhone / Android). Chargé après style.css ; ne touche rien au-dessus de 860 px. */
+#tabbar{display:none}
+@media (max-width:860px){
+  html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+  body{padding-bottom:calc(64px + env(safe-area-inset-bottom));overscroll-behavior-y:none}
+  .topbar{padding-top:env(safe-area-inset-top);padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+  .topbar h1 span{display:inline!important}
+  .topbar h1{font-size:16px;white-space:nowrap}
+  .brandgif{display:none}
+  /* boutons du haut : seulement des icônes */
+  .topbtns .lbl{display:none}
+  .icon-btn,.topbtns .btn{min-width:42px;min-height:42px}
+  /* recherche : icône dans la barre du bas, champ qui se déplie sous le titre */
+  .topbar{flex-wrap:nowrap}
+  .topbar.search-open{flex-wrap:wrap}
+  .topbar.search-open input#globalSearch{display:block;order:9;flex:1 1 100%;margin:6px 0 8px;width:100%}
+  /* champs : 16 px pour que l'iPhone ne zoome pas tout seul */
+  input,select,textarea{font-size:16px!important}
+  .btn{min-height:40px}
+  .btn.small{min-height:36px}
+  main{padding:12px max(12px,env(safe-area-inset-right)) 20px max(12px,env(safe-area-inset-left))}
+  /* fenêtres : plein écran, comme une vraie appli */
+  .modal{padding:0;align-items:stretch;background:var(--panel)}
+  .modal-box,.modal-box.wide{max-width:none;min-height:100%;border:0;border-radius:0;padding:14px max(14px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+  .modal-head{position:sticky;top:0;z-index:2;background:var(--panel);padding-top:env(safe-area-inset-top);margin:0 -2px 8px}
+  .modal-btns .icon-btn{min-width:44px;min-height:44px;font-size:18px}
+  .form-actions{position:sticky;bottom:0;background:var(--panel);padding:10px 0 calc(8px + env(safe-area-inset-bottom));z-index:2}
+  .zoomimg{max-width:100%;max-height:82vh;object-fit:contain}
+  /* tableaux : défilement horizontal fluide, 1ʳᵉ colonne (le jeu) toujours visible */
+  .tablewrap{-webkit-overflow-scrolling:touch;margin-right:-4px;border-radius:12px}
+  .tablewrap td:first-child,.tablewrap th:first-child{position:sticky;left:0;z-index:1;background:var(--panel);box-shadow:2px 0 6px rgba(0,0,0,.25)}
+  .tablewrap td:first-child{min-width:150px;max-width:56vw}
+  .tablewrap td.chk,.tablewrap th.chk{position:static;box-shadow:none}
+  /* menu latéral : plein hauteur, zone sûre, fond assombri */
+  .sidebar{width:min(84vw,320px);padding-top:calc(env(safe-area-inset-top) + 8px);padding-bottom:calc(80px + env(safe-area-inset-bottom));box-shadow:6px 0 30px rgba(0,0,0,.5)}
+  .sidebar a{min-height:44px}
+  .toast{bottom:calc(76px + env(safe-area-inset-bottom));max-width:92vw;text-align:center}
+  /* barre d'onglets en bas */
+  #tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--panel);border-top:1px solid var(--line);padding:4px max(6px,env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
+  #tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;color:var(--muted);font:inherit;font-size:11px;padding:6px 0;min-height:52px;cursor:pointer;border-radius:10px}
+  #tabbar button i{font-style:normal;font-size:20px;line-height:1}
+  #tabbar button.on{color:var(--accent);font-weight:700}
+  body.modal-open #tabbar{display:none}
+  /* sélection en lot : ne pas passer sous la barre */
+  .bulkbar,.robar{bottom:auto}
+  .toolbar{gap:8px}
+  .toolbar select,.toolbar input[type=search]{flex:1 1 140px;min-height:42px}
+  .stats,.grid.cards{gap:10px}
+}
+@media (max-width:860px) and (display-mode:standalone){
+  /* appli installée : pas de barre Safari, on garde la zone sûre en haut */
+  .topbar{position:sticky;top:0}
+}
+
+@media (max-width:860px){
+  .topbar{gap:6px}
+  .topbtns{gap:4px;margin-left:auto}
+  .topbtns .icon-btn,.topbtns .btn{min-width:38px;min-height:40px;padding:4px 6px}
+  .topbar h1 .brand .emo{display:none}
+}
+@media (max-width:420px){.topbar h1 .brand{font-size:0}.topbar h1 .brand::after{content:'Pixelthèque';font-size:15px}}
+
+@media (max-width:860px){.topbar h1{flex:0 1 auto;min-width:0;overflow:hidden}.topbtns{flex-wrap:nowrap}.topbtns .btn.small{padding:4px 8px}}
+@media (max-width:480px){
+  .topbar{gap:2px;padding-left:6px;padding-right:6px}
+  #menuBtn{min-width:34px;padding:4px}
+  .topbtns{gap:3px}
+  .topbtns .icon-btn,.topbtns .btn,.topbtns .tb{min-width:34px!important;min-height:38px;padding:2px 5px!important;font-size:16px}
+  .topbtns .btn.small{font-size:14px}
+  .topbar h1{overflow:visible}
+  .topbar h1 .brand::after{font-size:14px}
+}

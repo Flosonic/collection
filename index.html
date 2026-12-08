@@ -2,7 +2,11 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Pixelthèque">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Pixelthèque</title>
   <meta name="theme-color" content="#12151d">
   <meta name="robots" content="noindex, nofollow">
@@ -12,13 +16,14 @@
   <link rel="icon" type="image/png" href="images/icon-192.png">
   <script>try{var t=localStorage.getItem('fazerbleu-theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="mobile.css">
 </head>
 <body>
   <header class="topbar">
     <button id="menuBtn" class="icon-btn" aria-label="Menu">☰</button>
     <h1><a class="brand" href="#/dashboard" title="Retour au tableau de bord">🎮 Pixel<span>thèque</span></a><img class="brandgif" src="images/sonic.gif" alt="" onerror="this.remove()"></h1>
     <input id="globalSearch" type="search" placeholder="Rechercher partout (titre, notes, magasin…)">
-    <div class="topbtns"><button id="themeBtn" class="icon-btn" aria-label="Changer de thème">☀️</button><button class="btn small" data-act="new-console"><span class="lbl">Nouvelle console</span><span class="ico">🕹</span></button><button class="btn small primary" data-act="new-game"><span class="lbl">Nouveau jeu</span><span class="ico">🎮</span></button></div>
+    <div class="topbtns"><button id="bellBtn" class="icon-btn tb" aria-label="Alertes" title="Alertes">🔔<b id="bellBadge" class="nbadge hidden"></b></button><button id="saveBtn" class="icon-btn tb" aria-label="Sauvegarder" title="Sauvegarder (télécharger un fichier)">💾</button><button id="cloudBtn" class="icon-btn tb" aria-label="Cloud" title="Cloud : envoyer / récupérer">☁️</button><button id="themeBtn" class="icon-btn" aria-label="Changer de thème">☀️</button><button class="btn small" data-act="new-console"><span class="lbl">Nouvelle console</span><span class="ico">🕹</span></button><button class="btn small primary" data-act="new-game"><span class="lbl">Nouveau jeu</span><span class="ico">🎮</span></button></div>
   </header>
 
   <nav id="sidebar" class="sidebar"></nav>
@@ -34,5 +39,6 @@
 
   <script src="data.js"></script>
   <script src="script.js"></script>
+  <script src="mobile.js"></script>
 </body>
 </html>

@@ -750,3 +750,42 @@ tr.catrow td{background:rgba(128,128,128,.08);font-size:12px;font-weight:700;col
 @media (max-width:560px){.machine .mbox{width:100%}}
 @media (prefers-reduced-motion:reduce){.machine.is-special::after{animation:none!important;display:none}}
 html[data-theme=light] .machine.is-special{background:linear-gradient(135deg,rgba(240,190,60,.25),#fff 60%)}
+
+/* ===== V1.5 ===== */
+.nic{display:inline-flex;vertical-align:-4px;margin-right:8px;color:var(--accent)}
+.nic svg{display:block}
+.nic.big{margin-right:10px}.nic.big svg{width:28px;height:28px}
+.sidebar a.active .nic{color:inherit}
+.topbtns .tb{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:5px 9px;line-height:1;cursor:pointer;color:var(--text)}
+.topbtns .tb.warn{border-color:#e0a030;box-shadow:0 0 0 1px rgba(224,160,48,.4)}
+.nbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#e4372c;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;font-style:normal}
+.nbadge.hidden{display:none}
+.pop{position:fixed;top:58px;right:12px;z-index:45;width:min(380px,calc(100vw - 24px));max-height:70vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 14px 40px rgba(0,0,0,.45)}
+.pophead{font-weight:700;margin:2px 4px 8px}
+.alrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 4px;border-top:1px solid var(--line)}
+.alrow:first-of-type{border-top:0}
+.alic{font-size:18px}.altx{flex:1;min-width:140px;font-size:14px}
+.almore{flex-basis:100%;font-size:13px}.almore ul{margin:6px 0 0;padding-left:18px}.almore li{margin:5px 0}
+.popbtns{display:flex;flex-direction:column;gap:8px}
+/* Fiche d'une console : carte épurée */
+.machine .mmore{font-size:12px;margin-top:2px}
+.machine:hover{border-color:var(--accent)}
+/* Photos multiples d'une édition collector */
+.multiimg{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mthumbs{display:flex;flex-wrap:wrap;gap:8px}
+.mth{position:relative}.mth img{height:70px;border-radius:6px;display:block;background:#0b0d12}
+.mth button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:#e4372c;color:#fff;cursor:pointer;font-size:12px;line-height:1;padding:0}
+.addph{cursor:pointer}
+/* Texte d'une édition spéciale : plus discret */
+.dedition p{font-size:12.5px;line-height:1.4;color:var(--muted)}
+.dedition .eimg{max-height:150px;max-width:46%;border-radius:8px;object-fit:contain;cursor:zoom-in}
+@media (max-width:860px){.pop{top:calc(58px + env(safe-area-inset-top));left:12px;right:12px;width:auto}}
+@media (max-width:480px){.topbar h1 .brand{font-size:15px}.topbtns{gap:4px}.topbtns .tb{padding:4px 7px}}
+
+/* Matériel : cartes compactes */
+.machines{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))!important;grid-auto-rows:auto!important}
+.machine{min-height:0!important;padding:10px 12px!important}
+.machine .mphoto{width:110px;height:84px;flex:none}.machine .mimg{max-width:110px;max-height:84px;object-fit:contain}
+.machine .mtxt{flex:1;min-width:0}
+.machine .mact{margin-left:auto;display:flex;gap:6px;flex:none}
+.badge.gold{display:inline-block;position:static;font-size:11px;font-weight:700;color:#f0be3c;border:1px solid #f0be3c;border-radius:99px;padding:1px 7px;margin-left:6px;min-width:0;height:auto;line-height:1.5;background:transparent}

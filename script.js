@@ -11,7 +11,7 @@
   const KEY = 'fazerbleu-collection-v1';
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const uid = () => Math.random().toString(36).slice(2, 10);
-  const APP_VERSION = '1.4.0';
+  const APP_VERSION = '1.5.0';
   let READONLY = false, HIDE_PRICE = false, ONLY = null; /* lien de partage : lecture seule, prix masqués ou non */
 
   /* V8 : les données vivent dans IndexedDB (des centaines de Mo) et non plus dans localStorage (~5 Mo).
@@ -89,7 +89,7 @@
     ['nes', 1983, 'salon'], ['3ds', 2011, 'portable'], ['game boy advance', 2001, 'portable'], ['gba', 2001, 'portable'], ['game boy color', 1998, 'portable'], ['game boy', 1989, 'portable'], ['ds', 2004, 'portable'],
     ['ps vita', 2011, 'portable'], ['vita', 2011, 'portable'], ['psp', 2004, 'portable'], ['playstation 5', 2020, 'salon'], ['ps5', 2020, 'salon'], ['playstation 4', 2013, 'salon'], ['ps4', 2013, 'salon'],
     ['playstation 3', 2006, 'salon'], ['ps3', 2006, 'salon'], ['playstation 2', 2000, 'salon'], ['ps2', 2000, 'salon'], ['playstation', 1994, 'salon'], ['ps1', 1994, 'salon'],
-    ['xbox series', 2020, 'salon'], ['xbox one', 2013, 'salon'], ['xbox 360', 2005, 'salon'], ['xbox', 2001, 'salon'], ['dreamcast', 1998, 'salon'], ['saturn', 1994, 'salon'],
+    ['amiibo', 2014, 'salon'], ['xbox series', 2020, 'salon'], ['xbox one', 2013, 'salon'], ['xbox 360', 2005, 'salon'], ['xbox', 2001, 'salon'], ['dreamcast', 1998, 'salon'], ['saturn', 1994, 'salon'],
     ['mega drive', 1988, 'salon'], ['master system', 1985, 'salon'], ['game gear', 1990, 'portable'], ['neo geo', 1990, 'salon'], ['lynx', 1989, 'portable'],
   ];
   function guessMeta(nom) {
@@ -187,6 +187,7 @@
     const body = JSON.stringify(Object.assign({}, DB, { modified: 0, lastBackup: 0 }));
     if (body !== lastSer) { if (lastSer !== null) DB.modified = Date.now(); lastSer = body; }
     persist();
+    setTimeout(() => { if (typeof updateTop === 'function') updateTop(); }, 0);
   }
 
   /* ---------- 2. Petits outils ---------- */
@@ -250,6 +251,7 @@
   const adaptCover = (img) => { const p = img.closest('.gcover,.tcover'); if (p && img.naturalHeight) p.style.setProperty('--ar', (img.naturalWidth / img.naturalHeight).toFixed(3)); };
   const adaptAll = () => document.querySelectorAll('.gcover img,.tcover img').forEach((i) => { if (i.complete) adaptCover(i); });
   document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') adaptCover(e.target); }, true);
+  const edImgs = (x) => (Array.isArray(x.imagesEdition) && x.imagesEdition.length ? x.imagesEdition : (x.imageEdition ? [x.imageEdition] : []));
   const zoomImg = (src, cls) => '<img class="' + cls + ' zoomable" data-act="zoom" data-src="' + esc(src) + '" src="' + esc(src) + '" alt="">';
 
   /* Statut d'un jeu : calculé à partir de la boîte et de la notice */
@@ -283,7 +285,7 @@
 
   /* ---------- 3. État de l'interface ---------- */
   const S = { print: { what: 'collection', compact: true }, mode: 'table', wishMode: 'table', filters: {}, sort: {}, tab: {}, fold: {}, dom: {}, sel: new Set(), selRoute: '', curKeys: [], bulkField: 'boite', all: { q: '', cons: '', licence: '', statut: '', flag: '', sort: 'nom', tab: 'jeux', lq: '' }, allLimit: 200 };
-  const BRAND_COLORS = { Nintendo: '#e4372c', SEGA: '#7d8494', PlayStation: '#2f7bff', Xbox: '#2faa3f' };
+  const BRAND_COLORS = { Nintendo: '#e4372c', SEGA: '#7d8494', PlayStation: '#2f7bff', Xbox: '#2faa3f', Microsoft: '#2faa3f' };
   const brandColor = (b) => BRAND_COLORS[b] || '#8e6bd8';
   const brandList = () => {
     const all = [...new Set(DB.consoles.map((c) => c.marque))], o = DB.brandOrder || [];
@@ -338,15 +340,22 @@
   const route = () => (location.hash || '#/dashboard').slice(2).split('/');
 
   /* ---------- 4. Navigation ---------- */
+  /* Icônes du menu (SVG : plus lisibles que les emojis) */
+  const svgi = (d) => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const NAVIC = {
+    all: svgi('<rect x="3" y="3" width="7" height="9" rx="1.3"/><rect x="14" y="3" width="7" height="5" rx="1.3"/><rect x="14" y="12" width="7" height="9" rx="1.3"/><rect x="3" y="16" width="7" height="5" rx="1.3"/>'),
+    print: svgi('<path d="M7 9V3.5h10V9"/><rect x="3" y="9" width="18" height="8" rx="2"/><rect x="7" y="14" width="10" height="7" rx="1"/><circle cx="17.2" cy="11.6" r=".6" fill="currentColor"/>'),
+    info: svgi('<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r=".7" fill="currentColor"/>'),
+  };
   function renderNav() {
     const [view, id] = route();
     if (ONLY) { $('#sidebar').innerHTML = '<h3>Wishlist</h3><a class="active" href="#/wish/' + ONLY + '"><span>' + esc(wishName(ONLY)) + '</span><small>' + DB.wishlists[ONLY].length + '</small></a>'; return; }
     const a = (href, label, count, active) =>
       '<a href="' + href + '" class="' + (active ? 'active' : '') + '"><span>' + label + '</span>' + (count != null ? '<small>' + count + '</small>' : '') + '</a>';
-    let h = '<h3>Tableau de bord</h3>' + a('#/dashboard', '📊 Vue d\'ensemble', null, view === 'dashboard') + a('#/stats', '📈 Statistiques', null, view === 'stats') + a('#/check', '🔎 Brocante', null, view === 'check') + a('#/all', '🗂 Tous les jeux', DB.consoles.reduce((x, c) => x + c.games.length, 0), view === 'all') + (READONLY ? '' : (() => { const n = DB.consoles.reduce((x, c) => x + c.games.filter((g) => !g.nom).length, 0); return n ? a('#/titles', '✏️ Compléter les titres', n, view === 'titles') : ''; })());
+    let h = '<h3>Tableau de bord</h3>' + a('#/dashboard', '📊 Vue d\'ensemble', null, view === 'dashboard') + a('#/stats', '📈 Statistiques', null, view === 'stats') + a('#/check', '🔎 Brocante', null, view === 'check') + a('#/all', '<span class="nic">' + NAVIC.all + '</span>Tous les jeux', DB.consoles.reduce((x, c) => x + c.games.length, 0), view === 'all') + (READONLY ? '' : (() => { const n = DB.consoles.reduce((x, c) => x + c.games.filter((g) => !g.nom).length, 0); return n ? a('#/titles', '✏️ Compléter les titres', n, view === 'titles') : ''; })());
     h += '<h3>Ma collection</h3>';
     brandList().forEach((b) => {
-      h += '<div class="navbrand">' + esc(b) + '</div>';
+      h += '<div class="navbrand" style="' + (BRAND_COLORS[b] && b === 'Microsoft' ? 'color:' + BRAND_COLORS[b] : '') + '">' + esc(b) + '</div>';
       let prevT = null;
       consolesOf(b).forEach((c) => {
       if (c.type === 'portable' && prevT && prevT !== 'portable') h += '<div class="navsub">Portables</div>';
@@ -362,9 +371,10 @@
     }
     if (!READONLY) {
       h += '<h3>Commandes</h3>' + a('#/orders', '📦 Précommandes & commandes', DB.commandes.length, view === 'orders');
-      h += '<h3>Paramètres</h3>' + a('#/settings', '⚙️ Paramètres', unsent() ? '☁️' : null, view === 'settings') + a('#/print', '🖨 Impression', null, view === 'print') + a('#/about', 'ℹ️ À propos', null, view === 'about');
+      h += '<h3>Paramètres</h3>' + a('#/settings', '⚙️ Général', unsent() ? '☁️' : null, view === 'settings') + a('#/print', '<span class="nic">' + NAVIC.print + '</span>Impression', null, view === 'print') + a('#/about', '<span class="nic">' + NAVIC.info + '</span>À propos', null, view === 'about');
     }
     $('#sidebar').innerHTML = h;
+    updateTop();
   }
 
   function router() {
@@ -412,18 +422,7 @@
     recent.sort((a, b) => b.g.ajoute - a.g.ajoute);
 
     let h = '<h2 class="page">Vue d\'ensemble</h2><p class="sub">' + DB.consoles.length + ' consoles · ' + sum((k) => k.total) + ' jeux</p>';
-    if (missing && !READONLY) h += '<div class="notice nrow"><span>⚠️ <b>' + missing + ' jeux n\'ont pas encore de titre.</b></span><a class="btn small primary" href="#/titles">✏️ Compléter les titres</a></div>';
-    const dg = READONLY ? [] : dupGroups();
-    if (dg.length) h += '<details class="notice dupes"><summary>🔁 <b>' + dg.length + ' doublon' + (dg.length > 1 ? 's' : '') + ' possible' + (dg.length > 1 ? 's' : '') + '</b> (même jeu et même édition dans une console). Les éditions différentes (Standard, Choix des joueurs…) ne sont pas des doublons. Pour un 2e exemplaire, utilise « Ajouter un autre exemplaire » dans la fiche du jeu (ou la quantité si l\'état est identique).</summary><ul>' +
-      dg.slice(0, 30).map(({ c, l, labels, same }) => '<li><a href="#/console/' + c.id + '">' + esc(c.nom) + '</a> · ' + esc(l[0].nom) + ' : ' + l.length + ' lignes' +
-        (same ? ' <button class="btn small" data-act="merge-dup" data-c="' + c.id + '" data-ids="' + l.map((x) => x.id).join(',') + '">Fusionner (quantité ' + l.reduce((a, x) => a + (Number(x.quantite) || 1), 0) + ')</button>' : ' <span class="muted">— éditions différentes : ' + esc(labels.join(' / ')) + '</span>') +
-        '<br>' + l.map((x, i) => '<a class="muted" href="#/game/' + c.id + '/' + x.id + '">' + esc(labels[i]) + '</a>').join(' · ') + '</li>').join('') + '</ul></details>';
-
-    /* Rappel de sauvegarde + espace de stockage */
-    const bd = DB.lastBackup ? Math.floor((Date.now() - DB.lastBackup) / 86400000) : null, up = usage() / QUOTA * 100;
-    if (!READONLY) h += '<div class="backupbar' + (bd === null || bd > 14 ? ' warn' : '') + '"><span>💾 Dernière sauvegarde : <b>' + ago(DB.lastBackup) + '</b>' + (bd === null || bd > 14 ? ' — pense à sauvegarder tes données' : '') + '</span><button class="btn small primary" data-act="export-json">⬇ Sauvegarder maintenant</button></div>';
-    h += undoBar() + unsentBar();
-    if (!READONLY && up > 75) h += '<div class="notice">⚠️ Le stockage du navigateur est utilisé à <b>' + Math.round(up) + ' %</b>. Va dans <a href="#/settings">Paramètres</a> pour optimiser tes photos.</div>';
+    h += undoBar();
 
     /* Frise des jaquettes qui défile toute seule (pause quand la souris passe dessus) */
     const covers = [];
@@ -482,14 +481,15 @@
 
   /* ---------- 6. Vue d'une console ---------- */
   function machineCard(c, m) {
-    return '<div class="machine' + (m.special ? ' is-special' : '') + '"><div class="mphoto">' + (m.image ? zoomImg(m.image, 'mimg') : '<span class="mph">🕹️</span>') + '</div>' +
+    return '<div class="machine' + (m.special ? ' is-special' : '') + '" data-act="view-machine" data-c="' + c.id + '" data-id="' + m.id + '" style="cursor:pointer" title="Voir la fiche"><div class="mphoto">' + (m.image ? '<img class="mimg" src="' + esc(m.image) + '" alt="">' : '<span class="mph">🕹️</span>') + '</div>' +
       '<div class="mtxt"><b>' + esc(m.nom) + (m.special ? ' <span class="badge gold">⭐ Collector</span>' : '') + '</b>' +
-      (m.special && m.editionNote ? '<div class="goldtxt">⭐ ' + esc(m.editionNote) + '</div>' : '') +
-      (m.achat ? '<div>Prix d\'achat & Magasin : ' + esc(m.achat) + '</div>' : '') + (m.valeur ? '<div>Valeur estimée : <b>' + eur(m.valeur) + '</b>' + (m.valeurDate ? ' <small class="pdate">maj ' + fdate(m.valeurDate) + '</small>' : '') + '</div>' : '') +
-      (m.serie ? '<div>N° de série : ' + esc(m.serie) + '</div>' : '') +
-      (m.modele ? '<div>Modèle : ' + esc(m.modele) + '</div>' : '') + (m.note ? '<div>' + esc(m.note) + '</div>' : '') + '</div>' +
-      (m.special && m.imageEdition ? '<div class="mbox">' + zoomImg(m.imageEdition, 'mimg') + '<small>Contenu de la boîte</small></div>' : '') +
+      (m.valeur ? '<div>Valeur estimée : <b>' + eur(m.valeur) + '</b></div>' : '') + '<div class="muted mmore">Touche pour voir le détail</div></div>' +
       '<div class="mact"><button class="btn small" data-act="edit-machine" data-c="' + c.id + '" data-id="' + m.id + '" title="Modifier">✏️</button> <button class="btn small danger" data-act="del-machine" data-c="' + c.id + '" data-id="' + m.id + '" title="Supprimer">🗑</button></div></div>';
+  }
+  function viewMachine(cid, mid) {
+    const c = consoleById(cid), m = c && c.machines.find((x) => x.id === mid); if (!m) return;
+    const item = Object.assign({}, m, { collector: m.special ? 'Oui' : 'Non' });
+    viewItem(esc(m.nom) + (m.special ? ' ⭐' : ''), c.nom, item, [['Prix d\'achat & Magasin', m.achat], ['Valeur estimée', m.valeur ? eur(m.valeur) : ''], ['N° de série', m.serie], ['Modèle', m.modele], ['Détails', m.note]], 'edit-machine', 'del-machine', ' data-c="' + cid + '"');
   }
 
   function consoleView(c) {
@@ -780,7 +780,7 @@
 
   /* ---------- 9. Paramètres ---------- */
   function settingsView() {
-    return '<h2 class="page">Paramètres</h2><p class="sub">Version ' + APP_VERSION + ' · tes données sont enregistrées dans ce navigateur. Fais régulièrement une sauvegarde JSON.</p>' +
+    return '<h2 class="page">Général</h2><p class="sub">Version ' + APP_VERSION + ' · tes données sont enregistrées dans ce navigateur. Fais régulièrement une sauvegarde JSON.</p>' +
       '<div class="card"><h3>Sauvegarde</h3><p class="muted" style="margin:0 0 10px">Dernière sauvegarde : <b>' + ago(DB.lastBackup) + '</b></p><div class="toolbar" style="margin-top:0"><button class="btn primary" data-act="export-json">⬇ Exporter tout (JSON)</button>' +
       '<label class="btn">⬆ Importer un JSON<input type="file" id="importFile" accept=".json" hidden></label></div></div>' +
       '<div class="card"><h3>Espace de stockage</h3>' + gauge() + legacyBtn() + '<div class="toolbar"><button class="btn" data-act="optimize">🗜 Optimiser mes photos</button></div><p class="muted" style="margin:0">Réduit le poids des photos déjà ajoutées (sans changer leur apparence à l\'écran).</p></div>' +
@@ -820,14 +820,18 @@
     const lists = {};
     let h = '<div class="form-grid">';
     fields.forEach((f, i) => {
-      const v = values[f.k] == null ? '' : values[f.k];
+      let v = values[f.k] == null ? '' : values[f.k];
+      if (f.type === 'images' && !v && values.imageEdition) v = [values.imageEdition];
       const hidden = (f.showIf && !values[f.showIf]) || (f.hideIf && [].concat(f.hideIf).some((n) => values[n])) ? ' hidden' : '';
       h += '<div class="field' + (f.wide ? ' wide' : '') + (f.type === 'check' ? ' checkfield' : '') + '"' + (f.showIf ? ' data-if="' + f.showIf + '"' : '') + (f.hideIf ? ' data-hideif="' + [].concat(f.hideIf).join(' ') + '"' : '') + ' style="' + (hidden ? 'display:none' : '') + '">';
       if (f.type === 'check') {
         h += '<label>' + esc(f.label) + '</label><label class="chk"><input type="checkbox" name="' + f.k + '"' + (v ? ' checked' : '') + '> Oui</label>';
       } else {
         h += '<label>' + esc(f.label) + '</label>';
-        if (f.type === 'image') {
+        if (f.type === 'images') {
+          const arr = Array.isArray(v) ? v : (v ? [v] : []);
+          h += '<input type="hidden" name="' + f.k + '" value="' + esc(JSON.stringify(arr)) + '"><div class="multiimg" data-name="' + f.k + '"><div class="mthumbs"></div><label class="btn small addph">＋ Ajouter des photos<input type="file" accept="image/*" multiple hidden></label></div>';
+        } else if (f.type === 'image') {
           h += '<input type="hidden" name="' + f.k + '" value="' + esc(v) + '"><div class="imgfield" data-name="' + f.k + '"><img class="cv sm' + (v ? '' : ' hidden') + '" src="' + esc(v) + '" alt="">' +
             '<input type="file" accept="image/*"><button type="button" class="btn small clr">Retirer</button></div>';
         } else if (f.type === 'choice') {
@@ -860,10 +864,21 @@
     /* Cases à cocher qui affichent d'autres champs (ex. édition spéciale) */
     const isOn = (n) => !!(form.elements[n] && form.elements[n].checked);
     const applyVis = () => {
-      form.querySelectorAll('[data-if]').forEach((e) => { e.style.display = isOn(e.dataset.if) ? '' : 'none'; });
-      form.querySelectorAll('[data-hideif]').forEach((e) => { e.style.display = e.dataset.hideif.split(' ').some(isOn) ? 'none' : ''; });
+      /* showIf ET hideIf peuvent se cumuler sur un même champ : on calcule les deux ensemble */
+      form.querySelectorAll('[data-if],[data-hideif]').forEach((e) => {
+        const shown = (!e.dataset.if || isOn(e.dataset.if)) && !(e.dataset.hideif && e.dataset.hideif.split(' ').some(isOn));
+        e.style.display = shown ? '' : 'none';
+      });
     };
     form.querySelectorAll('input[type=checkbox]').forEach((cb) => { cb.onchange = applyVis; });
+    /* Plusieurs photos (édition collector) */
+    form.querySelectorAll('.multiimg').forEach((w) => {
+      const hid = form.elements[w.dataset.name], box = w.querySelector('.mthumbs'), file = w.querySelector('input[type=file]');
+      const get = () => { try { return JSON.parse(hid.value || '[]'); } catch (e) { return []; } };
+      const paint = () => { box.innerHTML = get().map((u, i) => '<span class="mth"><img src="' + esc(u) + '" alt=""><button type="button" data-i="' + i + '" title="Retirer cette photo">✕</button></span>').join(''); box.querySelectorAll('button').forEach((b) => { b.onclick = () => { const a = get(); a.splice(Number(b.dataset.i), 1); hid.value = JSON.stringify(a); FORM_DIRTY = true; paint(); }; }); };
+      file.onchange = () => { const fs = [...file.files]; file.value = ''; let todo = fs.length; fs.forEach((f) => resizeImage(f, (url) => { const a = get(); a.push(url); hid.value = JSON.stringify(a); FORM_DIRTY = true; if (--todo <= 0) paint(); })); };
+      paint();
+    });
     /* Photos : image réduite avant enregistrement */
     form.querySelectorAll('.imgfield').forEach((w) => {
       const hid = form.elements[w.dataset.name], prev = w.querySelector('img'), file = w.querySelector('input[type=file]');
@@ -908,6 +923,7 @@
       fields.forEach((f) => {
         const el = form.elements[f.k];
         if (f.type === 'check') out[f.k] = el.checked;
+        else if (f.type === 'images') { try { out[f.k] = JSON.parse(el.value || '[]'); } catch (er) { out[f.k] = []; } if (f.k === 'imagesEdition') out.imageEdition = out[f.k][0] || ''; }
         else if (f.type === 'number') out[f.k] = el.value.trim() === '' ? null : Number(el.value);
         else out[f.k] = el.value.trim();
       });
@@ -943,7 +959,25 @@
     DB.consoles.forEach((k) => k.games.forEach((x) => { if (x.lien === own.id + '|' + g.id) out.push({ c: k, g: x }); }));
     return out;
   }
+  const isFig = (c) => !!c && /amiibo|figurine/i.test((c.nom || '') + ' ' + (c.support || ''));
   function gameFields(c) {
+    if (isFig(c)) return [
+      { k: 'nom', label: 'Nom de la figurine / carte', wide: true },
+      { k: 'typeEdition', label: 'Type', type: 'choice', opt: 'editions', ph: '' },
+      { k: 'licence', label: 'Série Amiibo (ex. Super Smash Bros., Zelda)', type: 'choice', opt: 'licences' },
+      { k: 'version', label: 'Région / version', type: 'choice', opt: 'versions' },
+      { k: 'boite', label: 'Boîte', type: 'choice', opt: 'etats' },
+      { k: 'support', label: 'État de la figurine', type: 'choice', opt: 'etats' },
+      { k: 'quantite', label: 'Quantité', type: 'number' },
+      { k: 'prixEstime', label: 'Prix estimé (€)', type: 'number' },
+      { k: 'achat', label: 'Prix d\'achat & Magasin', ph: 'ex. 15€ - Micromania' },
+      { k: 'anneeSortie', label: 'Année de sortie' },
+      { k: 'special', label: '⭐ Édition spéciale / rare', type: 'check' },
+      { k: 'editionNote', label: 'Détail', showIf: 'special', wide: true },
+      { k: 'imagesEdition', label: 'Photos supplémentaires', type: 'images', showIf: 'special', wide: true },
+      { k: 'notes', label: 'Notes', type: 'textarea', wide: true },
+      { k: 'image', label: 'Photo', type: 'image', wide: true },
+    ];
     const f = [
       { k: 'nom', label: 'Nom du jeu', wide: true },
       { k: 'demat', label: '☁️ Jeu dématérialisé', type: 'check' },
@@ -971,7 +1005,7 @@
       { k: 'platine', label: '🏆 Terminé à 100 %', type: 'check' },
       { k: 'special', label: '⭐ Édition spéciale', type: 'check' },
       { k: 'editionNote', label: 'Détail de l\'édition', ph: 'ex. Steelbook, Day One…', showIf: 'special', wide: true },
-      { k: 'imageEdition', label: 'Photo de l\'édition spéciale', type: 'image', showIf: 'special', wide: true },
+      { k: 'imagesEdition', label: 'Photos de l\'édition spéciale', type: 'images', showIf: 'special', wide: true },
       { k: 'contenu', label: 'Jeux contenus (2 en 1, compilation)', type: 'textarea', ph: 'Un jeu par ligne, ex. :\nSonic Advance | Sonic\nSonic Pinball Party | Sonic', wide: true },
       { k: 'notes', label: 'Notes - Histoire', type: 'textarea', wide: true },
       { k: 'image', label: 'Jaquette', type: 'image', wide: true },
@@ -985,6 +1019,7 @@
     const g = isNew ? Object.assign({ support: c.support === 'CD' ? 'Neuf' : 'Très Bon Etat', quantite: 1 }, pre || {}) : c.games.find((x) => x.id === gid);
     const vals = Object.assign({}, g, { demat: isDemat(g) || !!(pre && pre.demat), autreLangue: !!(g.langueBoite || (pre && pre.langueBoite)) });
     openForm(isNew ? 'Ajouter un jeu – ' + c.nom : 'Modifier le jeu', gameFields(c), vals, (v) => {
+      if (isFig(c)) { v.notice = v.notice || 'Oui'; v.qualite = v.qualite || v.support; }
       if (v.lien) v.demat = true;
       const wasBox = !isNew && g.boiteSeule;
       if (v.demat) { v.support = 'Démat'; v.boite = ''; v.notice = ''; v.qualite = ''; v.gamekey = false; v.boiteSeule = false; v.langueBoite = ''; }
@@ -1030,7 +1065,7 @@
     if (ci.length) lk += '<div class="dsec linkbox"><h4>💽 ' + ci.length + ' jeux sur cette cartouche</h4><p style="margin:0">' + ci.map((x) => esc(x.t) + (x.l ? ' <span class="muted">· ' + esc(x.l) + '</span>' : '')).join('<br>') + '</p></div>';
     let h = lk;
     if (info.length) h += '<div class="dsec"><h4>Informations</h4><dl class="dgrid">' + info.map((r) => '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>').join('') + '</dl></div>';
-    if (g.special) h += '<div class="dsec goldbox"><h4>⭐ Édition spéciale / collector</h4><div class="dedition">' + (g.imageEdition ? zoomImg(g.imageEdition, 'eimg') : '') + '<p>' + esc(g.editionNote || 'Pas de détail renseigné.') + '</p></div></div>';
+    if (g.special) h += '<div class="dsec goldbox"><h4>⭐ Édition spéciale / collector</h4><div class="dedition">' + edImgs(g).map((u) => zoomImg(u, 'eimg')).join('') + '<p>' + esc(g.editionNote || 'Pas de détail renseigné.') + '</p></div></div>';
     if (g.notes) h += '<div class="dsec"><h4>Notes - Histoire</h4><p class="dnotes">' + esc(g.notes) + '</p></div>';
     return h;
   }
@@ -1056,7 +1091,7 @@
       link(prev, 'Précédent (←)', '‹ Précédent') + link(next, 'Suivant (→)', 'Suivant ›') + '<button class="btn small" data-act="edit-game" data-c="' + cid + '" data-id="' + gid + '">✏️ Modifier</button></div>';
     h += '<div class="vstage' + rowClass(g) + '"><div class="vleft"><div class="vcover">' +
       (g.image ? '<img id="vmain" class="zoomable" data-act="zoom" data-src="' + esc(g.image) + '" src="' + esc(g.image) + '" alt="">' : '<span class="vnone">🎮</span>') + '</div>' +
-      (g.image && g.imageEdition ? '<div class="vthumbs"><button class="on" data-act="vswap" data-src="' + esc(g.image) + '" title="Jaquette"><img src="' + esc(g.image) + '" alt=""></button><button data-act="vswap" data-src="' + esc(g.imageEdition) + '" title="Édition collector"><img src="' + esc(g.imageEdition) + '" alt=""></button></div>' : '') + '</div>' +
+      ((g.image ? 1 : 0) + edImgs(g).length > 1 ? '<div class="vthumbs">' + [g.image].concat(edImgs(g)).filter(Boolean).map((u, i) => '<button' + (i === 0 ? ' class="on"' : '') + ' data-act="vswap" data-src="' + esc(u) + '" title="' + (g.image && i === 0 ? 'Jaquette' : 'Édition collector') + '"><img src="' + esc(u) + '" alt=""></button>').join('') + '</div>' : '') + '</div>' +
       '<div class="vside">' + gBadges(g, st) + '<h2 class="vtitle">' + gameTitle(g) + '</h2><p class="dsub">' + [c.nom, g.licence, g.version, g.anneeSortie].filter(Boolean).map(esc).join(' · ') + '</p>' +
       '<div class="dsubsec"><h4>État de l\'exemplaire</h4>' + gStates(c, g) + '</div>' + gValue(c, g) + gMore(g) + '</div></div>';
     return h;
@@ -1079,7 +1114,7 @@
     let h = '<div class="dhero' + (isCollector(item.collector) ? ' is-special' : '') + '"><div class="dcover">' +
       (item.image ? zoomImg(item.image, 'dimg') : '<span class="cv ph big">🎮</span>') + '</div><div class="dinfo"><h2 class="dtitle">' + title + '</h2><p class="dsub">' + esc(sub) + '</p>' +
       '<dl class="dgrid">' + rows.filter((r) => r[1] !== '' && r[1] != null).map((r) => '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>').join('') + '</dl></div></div>';
-    if (item.imageEdition) h += '<div class="dsec goldbox"><h4>⭐ Édition collector</h4><div class="dedition">' + zoomImg(item.imageEdition, 'eimg') + '</div></div>';
+    if (edImgs(item).length || (item.editionNote && isCollector(item.collector))) h += '<div class="dsec goldbox"><h4>⭐ Édition collector</h4><div class="dedition">' + edImgs(item).map((u) => zoomImg(u, 'eimg')).join('') + (item.editionNote ? '<p>' + esc(item.editionNote) + '</p>' : '') + '</div></div>';
     h += '<div class="form-actions"><button type="button" class="btn danger" data-act="' + delAct + '"' + attrs + '>Supprimer</button><button type="button" class="btn" data-act="' + editAct + '"' + attrs + '>Modifier</button>' +
       (buyAct ? '<button type="button" class="btn primary" data-act="' + buyAct + '"' + attrs + '>✅ Acheté ! Ajouter à ma collection</button>' : '') + '</div>';
     showModal('', h, true);
@@ -1107,7 +1142,7 @@
       { k: 'priorite', label: 'Prioritaire ?', type: 'select', opts: ['Non', 'Oui'] },
       { k: 'special', label: '⭐ Édition spéciale / collector', type: 'check' },
       { k: 'editionNote', label: 'Détail de l\'édition', ph: 'ex. Steelbook, Day One…', showIf: 'special', wide: true },
-      { k: 'imageEdition', label: 'Photo de l\'édition spéciale', type: 'image', showIf: 'special', wide: true },
+      { k: 'imagesEdition', label: 'Photos de l\'édition spéciale', type: 'images', showIf: 'special', wide: true },
       { k: 'contenu', label: 'Jeux contenus (2 en 1, compilation)', type: 'textarea', ph: 'Un jeu par ligne', wide: true },
       { k: 'description', label: 'Description / notes', type: 'textarea', wide: true },
       { k: 'image', label: 'Jaquette / photo', type: 'image', wide: true },
@@ -1175,7 +1210,7 @@
       { k: 'nom', label: 'Article', wide: true }, { k: 'statut', label: 'Statut', type: 'select', opts: ['Précommande', 'Commandé', 'Expédié', 'Reçu'] }, { k: 'collector', label: 'Collector / édition' },
       { k: 'date', label: 'Date de sortie' }, { k: 'site', label: 'Site' }, { k: 'quantite', label: 'Quantité', type: 'number' }, { k: 'prix', label: 'Prix d\'achat (ex. 99€)' },
       { k: 'prelevement', label: 'Prélèvement', wide: true }, { k: 'livraison', label: 'Livraison', wide: true },
-      { k: 'image', label: 'Photo / visuel', type: 'image', wide: true }, { k: 'imageEdition', label: 'Photo de l\'édition collector', type: 'image', wide: true }], o, (v) => {
+      { k: 'image', label: 'Photo / visuel', type: 'image', wide: true }, { k: 'imagesEdition', label: 'Photos de l\'édition collector', type: 'images', wide: true }], o, (v) => {
       if (isNew) { v.id = uid(); DB.commandes.push(v); } else Object.assign(o, v);
       save(); renderNav(); refresh(); toast('Commande enregistrée');
     });
@@ -1214,7 +1249,7 @@
       { k: 'serie', label: 'Numéro de série' }, { k: 'modele', label: 'Référence du modèle' },
       { k: 'special', label: '⭐ Console collector / édition limitée', type: 'check' },
       { k: 'editionNote', label: 'Détail de l\'édition', ph: 'ex. Pack Pokémon, coloris limité…', showIf: 'special', wide: true },
-      { k: 'imageEdition', label: 'Photo du contenu de la boîte', type: 'image', showIf: 'special', wide: true },
+      { k: 'imagesEdition', label: 'Photos du contenu de la boîte', type: 'images', showIf: 'special', wide: true },
       { k: 'note', label: 'Détails (boîte, manettes, jeu inclus…)', type: 'textarea', wide: true },
       { k: 'image', label: 'Photo de la console (PNG sans fond conseillé)', type: 'image', wide: true }], m, (v) => {
       if (v.valeur != null && Number(v.valeur) !== Number(m.valeur)) v.valeurDate = Date.now();
@@ -1312,7 +1347,7 @@
     if (!src) return;
     const col = isCollector(src.collector), yr = (String(src.date || '').match(/(19|20)\d\d/) || [])[0] || '';
     const pre = {
-      nom: src.nom || '', version: src.version || '', image: src.image || '', imageEdition: src.imageEdition || '', special: col,
+      nom: src.nom || '', version: src.version || '', image: src.image || '', imageEdition: src.imageEdition || '', imagesEdition: (src.imagesEdition || []).slice(), special: col,
       licence: src.licence || '', typeEdition: src.typeEdition || '', langueBoite: src.langueBoite || '', contenu: src.contenu || '', demat: !!src.demat,
       notes: kind === 'wish' && !col ? (src.description || '') : '',
       editionNote: col ? (kind === 'wish' ? (src.editionNote || src.description || '') : (/^oui$/i.test(src.collector) ? '' : src.collector)) : '',
@@ -1336,7 +1371,7 @@
   const gauge = () => { const p = Math.min(100, usage() / QUOTA * 100); return '<div class="gauge' + (p > 80 ? ' hot' : '') + '"><i style="width:' + p.toFixed(1) + '%"></i></div><p class="muted" style="margin:6px 0 0">' + Math.round(usage() / 1024).toLocaleString('fr-FR') + (useIdb ? ' Ko utilisés — ton navigateur te laisse des centaines de Mo : aucun souci d\'espace.' : ' Ko utilisés sur environ 5 000 Ko (' + Math.round(p) + ' %)') + '</p>'; };
   const legacyBtn = () => { let has = false; try { has = useIdb && !!localStorage.getItem(KEY); } catch (e) { /* ignore */ } return has ? '<p class="muted" style="margin:10px 0 0">Une ancienne copie de tes données existe encore dans l\'ancien stockage du navigateur (gardée par sécurité après le passage à la V8). Quand tu as vérifié que tout est bien là, tu peux la supprimer.</p><div class="toolbar"><button class="btn small" data-act="del-legacy">Supprimer l\'ancienne copie</button></div>' : ''; };
   function optimizeImages() {
-    const items = [], push = (o) => ['image', 'imageEdition', 'logo'].forEach((k) => { if (o[k] && /^data:/.test(o[k])) items.push([o, k]); });
+    const items = [], push = (o) => { ['image', 'imageEdition', 'logo'].forEach((k) => { if (o[k] && /^data:/.test(o[k])) items.push([o, k]); }); (Array.isArray(o.imagesEdition) ? o.imagesEdition : []).forEach((u, i) => { if (/^data:/.test(u)) items.push([o.imagesEdition, i]); }); };
     DB.consoles.forEach((c) => { push(c); c.games.forEach(push); c.machines.forEach(push); });
     Object.values(DB.wishlists).forEach((l) => l.forEach(push)); DB.commandes.forEach(push);
     const before = usage(); let i = 0;
@@ -1505,7 +1540,7 @@
   function weightInfo() {
     let tot = 0, img = 0;
     try { tot = JSON.stringify(DB).length; } catch (e) { return ''; }
-    DB.consoles.forEach((c) => c.games.forEach((g) => { img += (g.image ? g.image.length : 0) + (g.imageEdition ? g.imageEdition.length : 0) + (g.tranche ? g.tranche.length : 0); }));
+    DB.consoles.forEach((c) => c.games.forEach((g) => { img += (g.image ? g.image.length : 0) + (g.imageEdition ? g.imageEdition.length : 0) + (Array.isArray(g.imagesEdition) ? g.imagesEdition.slice(1).reduce((n, u) => n + u.length, 0) : 0) + (g.tranche ? g.tranche.length : 0); }));
     const mb = (n) => (n / 1048576).toFixed(1).replace('.', ',') + ' Mo', big = tot > 20 * 1048576;
     return '<p class="muted" style="margin:8px 0 0">Poids de ta collection : <b>' + mb(tot) + '</b> (dont photos ' + mb(img) + '). Chaque envoi garde aussi la version précédente dans le cloud, donc compte le double.' + (big ? ' <span class="goldtxt">⚠️ Collection lourde : les envois peuvent devenir lents. « Optimiser mes photos » (carte Espace de stockage) réduit ce poids.</span>' : '') + '</p>';
   }
@@ -1923,6 +1958,7 @@
   function aboutView() {
     const g = (t, body) => '<details class="guide"><summary>' + t + '</summary>' + body + '</details>';
     const log = [
+      ['1.5', 'Cloche d\'alertes + icônes sauvegarde et cloud dans la barre du haut · tableau de bord allégé · consoles collector épurées (détail au clic) · plusieurs photos par édition collector · Amiibo · version smartphone améliorée · « Général » · nouvelles icônes (impression, à propos, tous les jeux) · Microsoft en vert · correctif langue de la boîte'],
       ['1.4', 'Nom Pixelthèque (cliquable : retour au tableau de bord) · wishlists regroupées par console avec catégories par console, formulaire complet et bouton + · commandes en cartes / vitrine / tranches · consoles collector · jaquettes plus grandes avec retour au jeu · bouton d\'agrandissement · collector = une seule case · exemplaires boîte / loose ne sont plus des doublons'],
       ['1.3', 'Nouveau logo · champs Édition et Langue de la boîte · éditions différentes = pas de doublon, et chacune compte dans la complétion par licence · « Boîte seule » (non comptée dans tes jeux) · cartouches 2 en 1 avec la liste des jeux · choix de listes retirables (bouton −) · Notice en Oui / Non'],
       ['1.2', 'Exemplaires multiples avec états différents · fenêtre d\'ajout protégée contre les clics accidentels · tranches de taille uniforme · logos qui suivent le mode jour / nuit · Vitrine ouvre la fiche + bouton Agrandissement · statistiques réordonnables · formulaires harmonisés'],
@@ -1935,9 +1971,9 @@
       ['0.5', 'Statistiques · impression · « Acheté ! » depuis la wishlist · filtres enregistrés · import de prix · sauvegarde automatique'],
       ['0.1 – 0.4', 'Tableau de bord, consoles, jeux, wishlists, commandes, recherche, thème sombre'],
     ];
-    return '<h2 class="page">À propos</h2>' +
+    return '<h2 class="page"><span class="nic big">' + NAVIC.info + '</span> À propos</h2>' +
       '<div class="card aboutcard"><div class="aboutv"><b>Pixelthèque</b><span class="pill e-parfait">version ' + esc(APP_VERSION) + '</span></div>' +
-      '<p class="muted" style="margin:6px 0 0">Application personnelle pour gérer une collection de jeux vidéo. Tes données restent dans ton navigateur (' + (useIdb ? 'IndexedDB' : 'stockage local') + ') et dans ton cloud privé : le site lui-même n\'en contient aucune.</p></div>' +
+      '<p class="muted" style="margin:6px 0 0">Application personnelle pour gérer une collection de jeux vidéo.</p></div>' +
       '<div class="card"><h3>Nouveautés</h3>' + log.map((x) => '<div class="chlog"><b>' + x[0] + '</b><span>' + esc(x[1]) + '</span></div>').join('') + '</div>' +
       '<div class="card"><h3>Petit guide</h3>' +
       g('Ajouter un jeu', '<p class="muted">« Nouveau jeu » en haut à droite, ou « Ajouter un jeu » dans une console. Coche « Dématérialisé » pour un jeu sans support physique. Les 92 jeux sans titre se complètent vite dans « Compléter les titres » (menu de gauche).</p>') +
@@ -2095,6 +2131,7 @@
       case 'del-game': delConfirm('Supprimer ce jeu ?', () => { const c = consoleById(d.c); c.games = c.games.filter((g) => g.id !== d.id); }); break;
       case 'add-machine': editMachine(d.c, null); break;
       case 'edit-machine': editMachine(d.c, d.id); break;
+      case 'view-machine': viewMachine(d.c, d.id); break;
       case 'del-machine': delConfirm('Supprimer cette console du matériel ?', () => { const c = consoleById(d.c); c.machines = c.machines.filter((m) => m.id !== d.id); }); break;
       case 'add-wish': editWish(d.k, null); break;
       case 'band-add': { const its = bandItems(d.k, d.b); editWish(d.k, null, its.length ? its[0].groupeLabel || '' : ''); break; }
@@ -2160,7 +2197,7 @@
       case 'open-vitrine': closeModal(); break;
       case 'add-copy': {
         const c = consoleById(d.c), src = c && c.games.find((x) => x.id === d.id); if (!src) break;
-        const pre = {}; ['nom', 'licence', 'version', 'anneeSortie', 'prixEstime', 'support', 'boite', 'notice', 'qualite', 'special', 'editionNote', 'imageEdition', 'image', 'tranche', 'gamekey', 'lien', 'typeEdition', 'langueBoite'].forEach((k) => { if (src[k] != null && src[k] !== '') pre[k] = src[k]; });
+        const pre = {}; ['nom', 'licence', 'version', 'anneeSortie', 'prixEstime', 'support', 'boite', 'notice', 'qualite', 'special', 'editionNote', 'imageEdition', 'imagesEdition', 'image', 'tranche', 'gamekey', 'lien', 'typeEdition', 'langueBoite'].forEach((k) => { if (src[k] != null && src[k] !== '') pre[k] = src[k]; });
         const n = (c.games.filter((x) => sameEd(x, src)).length || 1) + 1;
         pre.quantite = 1; pre.exemplaire = 'Exemplaire ' + n; pre.demat = isDemat(src);
         closeModal(); editGame(d.c, null, pre, () => { if (!src.exemplaire) { src.exemplaire = 'Exemplaire 1'; save(); refresh(); } });
@@ -2277,6 +2314,58 @@
       $('#updBtn').onclick = () => location.reload();
     });
   }
+  /* ---------- 9m. Cloche d'alertes, sauvegarde et cloud dans la barre du haut ---------- */
+  function alertsList() {
+    if (READONLY) return [];
+    const out = [];
+    const missing = DB.consoles.reduce((n, c) => n + c.games.filter((g) => !g.nom).length, 0);
+    if (missing) out.push({ ic: '✏️', t: '<b>' + missing + ' jeu' + (missing > 1 ? 'x' : '') + '</b> sans titre', btn: '<a class="btn small primary" href="#/titles">Compléter</a>' });
+    const dg = dupGroups();
+    if (dg.length) out.push({ ic: '🔁', t: '<b>' + dg.length + ' doublon' + (dg.length > 1 ? 's' : '') + ' possible' + (dg.length > 1 ? 's' : '') + '</b>', more: dg.slice(0, 20).map(({ c, l, labels, same }) => '<li><a href="#/console/' + c.id + '">' + esc(c.nom) + '</a> · ' + esc(l[0].nom) + ' ×' + l.length + (same ? ' <button class="btn small" data-act="merge-dup" data-c="' + c.id + '" data-ids="' + l.map((x) => x.id).join(',') + '">Fusionner</button>' : ' <span class="muted">(éditions différentes)</span>') + '</li>').join('') });
+    const bd = DB.lastBackup ? Math.floor((Date.now() - DB.lastBackup) / 86400000) : null;
+    if (bd === null || bd > 7) out.push({ ic: '💾', t: 'Dernière sauvegarde : <b>' + ago(DB.lastBackup) + '</b>', btn: '<button class="btn small primary" data-act="export-json">Sauvegarder</button>' });
+    if (unsent()) out.push({ ic: '☁️', t: '<b>Modifications non envoyées</b> vers le cloud', btn: '<button class="btn small primary" data-act="sync-push">Envoyer</button>' });
+    const up = usage() / QUOTA * 100;
+    if (up > 75) out.push({ ic: '🗄️', t: 'Stockage du navigateur utilisé à <b>' + Math.round(up) + ' %</b>', btn: '<a class="btn small" href="#/settings">Optimiser</a>' });
+    return out;
+  }
+  function updateTop() {
+    const bell = $('#bellBtn'); if (!bell) return;
+    ['bellBtn', 'saveBtn', 'cloudBtn'].forEach((id) => { $('#' + id).style.display = READONLY || ONLY ? 'none' : ''; });
+    if (READONLY || ONLY) return;
+    const n = alertsList().length, bd = DB.lastBackup ? Math.floor((Date.now() - DB.lastBackup) / 86400000) : null;
+    const b = $('#bellBadge'); b.textContent = n; b.classList.toggle('hidden', !n);
+    $('#saveBtn').classList.toggle('warn', bd === null || bd > 7);
+    $('#cloudBtn').classList.toggle('warn', unsent());
+    if (POP.open === 'bell') paintPop();
+  }
+  const POP = { open: null };
+  function paintPop() {
+    const el = $('#pop'); if (!el) return;
+    let h = '';
+    if (POP.open === 'bell') {
+      const l = alertsList();
+      h = '<div class="pophead">🔔 Alertes</div>' + (l.length ? l.map((x) => '<div class="alrow"><span class="alic">' + x.ic + '</span><span class="altx">' + x.t + '</span>' + (x.btn || '') + (x.more ? '<details class="almore"><summary>Voir</summary><ul>' + x.more + '</ul></details>' : '') + '</div>').join('') : '<p class="muted" style="margin:10px 4px">Rien à signaler 🎉</p>');
+    } else if (POP.open === 'cloud') {
+      const sy = sync();
+      h = '<div class="pophead">☁️ Cloud</div>' + (sy.token ? '<p class="muted" style="margin:6px 4px 10px">' + (unsent() ? '<b>Modifications non envoyées.</b> ' : '') + esc(syncInfo()) + ' <span id="syncMsg"></span></p><div class="popbtns"><button class="btn primary" data-act="sync-push">⬆ Envoyer vers le cloud</button><button class="btn" data-act="sync-pull">⟳ Récupérer depuis le cloud</button></div>' : '<p class="muted" style="margin:6px 4px 10px">La synchronisation n\'est pas encore activée.</p><a class="btn primary" href="#/settings">Activer dans Général</a>');
+    }
+    el.innerHTML = h;
+  }
+  function togglePop(w) {
+    let el = $('#pop');
+    if (POP.open === w) { POP.open = null; if (el) el.remove(); return; }
+    POP.open = w;
+    if (!el) { el = document.createElement('div'); el.id = 'pop'; el.className = 'pop'; document.body.appendChild(el); }
+    paintPop();
+  }
+  const closePop = () => { POP.open = null; const el = $('#pop'); if (el) el.remove(); };
+  $('#bellBtn').onclick = (e) => { e.stopPropagation(); togglePop('bell'); };
+  $('#cloudBtn').onclick = (e) => { e.stopPropagation(); togglePop('cloud'); };
+  $('#saveBtn').onclick = () => { closePop(); document.querySelector('#saveBtn').classList.remove('warn'); DB.lastBackup = Date.now(); save(); download('collection-pixelheque-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(DB, null, 1)); toast('Sauvegarde téléchargée'); updateTop(); };
+  document.addEventListener('click', (e) => { if (POP.open && !e.target.closest('#pop')) closePop(); else if (POP.open && e.target.closest('#pop [data-act],#pop a')) setTimeout(() => { if (POP.open) paintPop(); }, 400); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && POP.open) closePop(); });
+  window.addEventListener('hashchange', closePop);
   $('#menuBtn').onclick = () => $('#sidebar').classList.toggle('open');
   window.addEventListener('hashchange', router);
 
