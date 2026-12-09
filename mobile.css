@@ -70,3 +70,79 @@
   .topbar h1{overflow:visible}
   .topbar h1 .brand::after{font-size:14px}
 }
+
+/* ===== 1.6 smartphone ===== */
+.fab,.fabmenu,.fabshade,.wsheet{display:none}
+@media (max-width:860px){
+  /* boutons « nouvelle console / nouveau jeu » du haut → remplacés par le bouton + */
+  .topbtns [data-act="new-console"],.topbtns [data-act="new-game"]{display:none!important}
+  .nbadge{top:-3px;right:-3px;min-width:16px;height:16px;line-height:16px;font-size:10px;padding:0 4px}
+  /* barre du bas : ovale « verre liquide » flottante */
+  body{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+  #tabbar{left:14px;right:14px;bottom:calc(12px + env(safe-area-inset-bottom));padding:5px 6px;border:1px solid rgba(255,255,255,.18);border-radius:999px;
+    background:color-mix(in srgb,var(--panel) 62%,transparent);-webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);
+    box-shadow:0 10px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.22)}
+  #tabbar button{min-height:48px;border-radius:999px;transition:background .2s,color .2s,transform .15s}
+  #tabbar button:active{transform:scale(.94)}
+  #tabbar button.on{background:color-mix(in srgb,var(--accent) 24%,transparent)}
+  html[data-theme=light] #tabbar{border-color:rgba(0,0,0,.08);background:color-mix(in srgb,#fff 66%,transparent)}
+  .toast{bottom:calc(96px + env(safe-area-inset-bottom))}
+  .sidebar{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+  /* bouton + flottant (comme Outlook) */
+  .fab{display:flex;position:fixed;right:18px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:42;width:58px;height:58px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:32px;line-height:1;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.45);cursor:pointer;transition:transform .25s}
+  .fab.open{transform:rotate(45deg)}
+  body.modal-open .fab,body.modal-open .fabmenu,body.modal-open .fabshade{display:none}
+  .fabshade{position:fixed;inset:0;z-index:41;background:rgba(0,0,0,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+  .fabshade.show,.fabmenu.show{display:block}
+  .fabmenu{position:fixed;right:18px;bottom:calc(160px + env(safe-area-inset-bottom));z-index:42;flex-direction:column;gap:10px;align-items:flex-end}
+  .fabmenu.show{display:flex}
+  .fabmenu button{display:flex;align-items:center;gap:10px;border:0;border-radius:999px;padding:12px 18px;font:inherit;font-size:16px;font-weight:600;background:var(--panel);color:var(--text);box-shadow:0 8px 24px rgba(0,0,0,.45);animation:pxUp .22s ease-out both}
+  .fabmenu button:nth-child(2){animation-delay:.05s}
+  /* feuille « Wishlist » */
+  .wsheet.show{display:block;position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--panel);border-radius:22px 22px 0 0;padding:14px 16px calc(24px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.5);animation:pxUp .25s ease-out}
+  .wsheet h3{margin:0 0 10px}
+  .wsheet a{display:flex;justify-content:space-between;align-items:center;min-height:50px;padding:0 6px;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none;font-size:16px}
+  .wsheet a small{color:var(--muted)}
+  /* filtres repliables */
+  details.filt{width:100%;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+  details.filt>summary{list-style:none;cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;font-weight:600}
+  details.filt>summary::-webkit-details-marker{display:none}
+  details.filt>summary .fcount{background:var(--accent);color:#fff;border-radius:99px;font-size:12px;padding:1px 8px}
+  details.filt>summary::after{content:'▾';margin-left:auto;transition:transform .2s}
+  details.filt[open]>summary::after{transform:rotate(180deg)}
+  details.filt .filtbody{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 10px 10px}
+  details.filt .filtbody>*{min-width:0;width:100%}
+  details.filt .filtbody>.wide{grid-column:1/-1}
+  .toolbar>.seg{width:100%}.toolbar>.seg button{flex:1;padding:10px 4px;font-size:13px}
+  /* vitrine centrée, 2 colonnes régulières */
+  .wall{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch;justify-items:stretch}
+  .vit{height:auto;aspect-ratio:3/4;background:#0b0d12;display:flex;align-items:center;justify-content:center}
+  .vit img{height:100%;width:100%;object-fit:contain}
+  .vph{width:100%!important;height:100%!important;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px}
+  .shelf{justify-content:center}
+  /* cartes */
+  .grid.cards{grid-template-columns:1fr}
+  .grid.cards .game{height:164px;padding:10px;gap:10px}
+  /* camembert centré */
+  .donutwrap{justify-content:center;flex-direction:column;text-align:left}
+  .donutwrap .legend{align-self:stretch}
+  /* tuiles console */
+  .tiles2{grid-template-columns:1fr}
+  .tile3{min-height:130px}
+  .tile3 .timg{flex-basis:38%}
+  /* Tous les jeux (tableau) : colonne case à cocher minuscule */
+  table.alltable td.chk,table.alltable th.chk{width:26px;min-width:26px;padding:0 2px}
+  table.alltable td:nth-child(3){min-width:96px}
+  /* sélection en lot : barre flottante au-dessus de la barre du bas */
+  #bulkbar .bulkbar{position:fixed;left:10px;right:10px;bottom:calc(86px + env(safe-area-inset-bottom));top:auto;z-index:44;margin:0;box-shadow:0 10px 34px rgba(0,0,0,.55);max-height:46vh;overflow:auto}
+  #bulkbar .bulkbar select,#bulkbar .bulkbar input{max-width:none;flex:1 1 40%;min-height:42px}
+  /* brocante : une main */
+  .checkbar{position:fixed;left:14px;right:14px;bottom:calc(88px + env(safe-area-inset-bottom));z-index:39}
+  .checkbar .bigsearch{margin:0;box-shadow:0 8px 26px rgba(0,0,0,.5);background:var(--panel)}
+  .verdict{font-size:34px;padding:38px 10px;margin-top:6px}
+  #checkRes{padding-bottom:90px}
+  /* page d'actions du wishlist */
+  .pagehead{flex-wrap:nowrap;align-items:center}
+  .pagehead .pmenu{margin-left:auto;flex:none}
+  .pmenu-box{right:0}
+}

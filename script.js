@@ -11,7 +11,7 @@
   const KEY = 'fazerbleu-collection-v1';
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const uid = () => Math.random().toString(36).slice(2, 10);
-  const APP_VERSION = '1.5.0';
+  const APP_VERSION = '1.6.0';
   let READONLY = false, HIDE_PRICE = false, ONLY = null; /* lien de partage : lecture seule, prix masqués ou non */
 
   /* V8 : les données vivent dans IndexedDB (des centaines de Mo) et non plus dans localStorage (~5 Mo).
@@ -188,6 +188,13 @@
     if (body !== lastSer) { if (lastSer !== null) DB.modified = Date.now(); lastSer = body; }
     persist();
     setTimeout(() => { if (typeof updateTop === 'function') updateTop(); }, 0);
+    autoPush();
+  }
+  let autoT = null;
+  function autoPush() {
+    if (READONLY || ONLY || typeof sync !== 'function') return;
+    const s = sync(); if (!s.auto || !s.token) return;
+    clearTimeout(autoT); autoT = setTimeout(() => { if (unsent()) cloudPush(true); }, 30000);
   }
 
   /* ---------- 2. Petits outils ---------- */
@@ -284,7 +291,8 @@
   const rowClass = (g) => (g.special ? ' is-special' : '') + (g.platine ? ' is-platine' : '');
 
   /* ---------- 3. État de l'interface ---------- */
-  const S = { print: { what: 'collection', compact: true }, mode: 'table', wishMode: 'table', filters: {}, sort: {}, tab: {}, fold: {}, dom: {}, sel: new Set(), selRoute: '', curKeys: [], bulkField: 'boite', all: { q: '', cons: '', licence: '', statut: '', flag: '', sort: 'nom', tab: 'jeux', lq: '' }, allLimit: 200 };
+  const isMob = () => window.matchMedia('(max-width:860px)').matches;
+  const S = { print: { what: 'collection', compact: true }, mode: isMob() ? 'cards' : 'table', wishMode: isMob() ? 'cards' : 'table', orderMode: isMob() ? 'cards' : 'table', allMode: isMob() ? 'cards' : 'table', filters: {}, sort: {}, tab: {}, fold: {}, dom: {}, sel: new Set(), selRoute: '', curKeys: [], bulkField: 'boite', all: { q: '', cons: '', licence: '', statut: '', flag: '', sort: 'nom', tab: 'jeux', lq: '' }, allLimit: 200 };
   const BRAND_COLORS = { Nintendo: '#e4372c', SEGA: '#7d8494', PlayStation: '#2f7bff', Xbox: '#2faa3f', Microsoft: '#2faa3f' };
   const brandColor = (b) => BRAND_COLORS[b] || '#8e6bd8';
   const brandList = () => {
@@ -352,7 +360,7 @@
     if (ONLY) { $('#sidebar').innerHTML = '<h3>Wishlist</h3><a class="active" href="#/wish/' + ONLY + '"><span>' + esc(wishName(ONLY)) + '</span><small>' + DB.wishlists[ONLY].length + '</small></a>'; return; }
     const a = (href, label, count, active) =>
       '<a href="' + href + '" class="' + (active ? 'active' : '') + '"><span>' + label + '</span>' + (count != null ? '<small>' + count + '</small>' : '') + '</a>';
-    let h = '<h3>Tableau de bord</h3>' + a('#/dashboard', '📊 Vue d\'ensemble', null, view === 'dashboard') + a('#/stats', '📈 Statistiques', null, view === 'stats') + a('#/check', '🔎 Brocante', null, view === 'check') + a('#/all', '<span class="nic">' + NAVIC.all + '</span>Tous les jeux', DB.consoles.reduce((x, c) => x + c.games.length, 0), view === 'all') + (READONLY ? '' : (() => { const n = DB.consoles.reduce((x, c) => x + c.games.filter((g) => !g.nom).length, 0); return n ? a('#/titles', '✏️ Compléter les titres', n, view === 'titles') : ''; })());
+    let h = '<h3>Tableau de bord</h3>' + a('#/dashboard', '📊 Vue d\'ensemble', null, view === 'dashboard') + a('#/stats', '📈 Statistiques', null, view === 'stats') + a('#/check', '🔎 Brocante', null, view === 'check') + a('#/all', '<span class="nic">' + NAVIC.all + '</span>Tous les jeux', DB.consoles.reduce((x, c) => x + c.games.length, 0), view === 'all') + (READONLY ? '' : (() => { const n = DB.consoles.reduce((x, c) => x + c.games.filter((g) => !g.nom).length, 0); return n || view === 'titles' ? a('#/titles', '✏️ Compléter les titres', n || null, view === 'titles') : ''; })());
     h += '<h3>Ma collection</h3>';
     brandList().forEach((b) => {
       h += '<div class="navbrand" style="' + (BRAND_COLORS[b] && b === 'Microsoft' ? 'color:' + BRAND_COLORS[b] : '') + '">' + esc(b) + '</div>';
@@ -404,6 +412,7 @@
     if (view === 'all') paintAll();
     if (view === 'orders') paintOrders();
     if (view === 'check') { paintCheck(); }
+    if (view === 'game') initCase();
     if (view === 'settings') foldSettings();
     initMarquee();
     window.scrollTo(0, 0);
@@ -415,13 +424,14 @@
   function dashboardView() {
     if (!DB.consoles.length && !READONLY) return welcomeView();
     const all = DB.consoles.map((c) => ({ c, k: counters(c) }));
-    const sum = (f) => all.reduce((s, x) => s + f(x.k), 0);
+    const sum = (f, withFigs) => all.reduce((s, x) => s + (!withFigs && isFig(x.c) ? 0 : f(x.k)), 0);
+    const figs = all.filter((x) => isFig(x.c)).reduce((s, x) => s + x.k.total, 0);
     const missing = DB.consoles.reduce((s, c) => s + c.games.filter((g) => !g.nom).length, 0);
     const recent = [];
     DB.consoles.forEach((c) => c.games.forEach((g) => { if (g.ajoute) recent.push({ c, g }); }));
     recent.sort((a, b) => b.g.ajoute - a.g.ajoute);
 
-    let h = '<h2 class="page">Vue d\'ensemble</h2><p class="sub">' + DB.consoles.length + ' consoles · ' + sum((k) => k.total) + ' jeux</p>';
+    let h = '<h2 class="page">Vue d\'ensemble</h2><p class="sub">' + DB.consoles.length + ' consoles · ' + sum((k) => k.total) + ' jeux' + (figs ? ' · ' + figs + ' figurine' + (figs > 1 ? 's' : '') : '') + '</p>';
     h += undoBar();
 
     /* Frise des jaquettes qui défile toute seule (pause quand la souris passe dessus) */
@@ -435,8 +445,8 @@
 
     h += '<div class="grid stats">' +
       stat(sum((k) => k.total), 'jeux (exemplaires)') + stat(sum((k) => k.physiques), 'physiques') + stat(sum((k) => k.demat), 'dématérialisés') +
-      stat(sum((k) => k.complets), 'complets') + stat(eur(sum((k) => k.valeur)), 'valeur estimée') + stat(eur(sum((k) => k.depense)), 'dépensé (prix connus)') +
-      (sum((k) => k.boites) ? stat('📦 ' + sum((k) => k.boites), 'boîtes seules (non comptées)') : '') + stat('🏆 ' + sum((k) => k.platine), 'terminés à 100 %') + stat('⭐ ' + sum((k) => k.speciales), 'éditions spéciales') + '</div>';
+      stat(sum((k) => k.complets), 'complets') + stat(eur(sum((k) => k.valeur, true)), 'valeur estimée') + stat(eur(sum((k) => k.depense, true)), 'dépensé (prix connus)') +
+      (sum((k) => k.boites) ? stat('📦 ' + sum((k) => k.boites), 'boîtes seules (non comptées)') : '') + stat('🏆 ' + sum((k) => k.platine), 'terminés à 100 %') + stat('⭐ ' + sum((k) => k.speciales), 'éditions spéciales') + (figs ? stat('🧸 ' + figs, 'figurines (non comptées dans les jeux)') : '') + '</div>';
 
     /* Consoles : regroupées par marque, logo à la place du titre */
     h += '<h3>Consoles</h3>';
@@ -444,10 +454,12 @@
       const cs = consolesOf(b).map((c) => all.find((x) => x.c === c));
       h += '<div class="brandhead" style="--c:' + brandColor(b) + '"><span class="dot" style="background:' + brandColor(b) + '"></span><b>' + esc(b) + '</b><small>' + cs.length + ' console' + (cs.length > 1 ? 's' : '') + ' · ' + cs.reduce((n, x) => n + x.k.total, 0) + ' jeux</small></div><div class="grid tiles2">';
       cs.forEach(({ c, k }) => {
-        h += '<a class="card tile2" style="--c:' + brandColor(c.marque) + '" href="#/console/' + c.id + '" title="' + esc(c.nom) + '" aria-label="' + esc(c.nom) + '">' +
-          '<div class="tlogo' + (c.logo ? monoCls(c) : '') + '" style="background:' + (c.logo ? logoBg(c) : 'var(--panel2)') + '">' + (c.logo ? '<img src="' + esc(c.logo) + '" alt="' + esc(c.nom) + '">' : '<b>' + esc(c.nom) + '</b>') + '</div>' +
-          '<div class="tnums"><div><b>' + k.total + '</b><span>jeux</span></div><div><b>' + k.complets + '</b><span>complets</span></div><div><b>' + k.loose + '</b><span>loose</span></div>' + (k.demat ? '<div><b>' + k.demat + '</b><span>démat</span></div>' : '') + '</div>' +
-          '<div class="tval"><span>Valeur estimée</span><b>' + eur(k.valeur) + '</b></div></a>';
+        const mm = c.machines.find((m) => m.image), fg = isFig(c);
+        const pic = mm ? '<img class="tpic" src="' + esc(mm.image) + '" alt="" loading="lazy">' : c.logo ? '<img class="tpic lg" src="' + esc(c.logo) + '" alt="">' : '<b class="tinit">' + esc(c.nom) + '</b>';
+        h += '<a class="card tile2 tile3" style="--c:' + brandColor(c.marque) + '" href="#/console/' + c.id + '" title="' + esc(c.nom) + '" aria-label="' + esc(c.nom) + '">' +
+          '<div class="timg">' + pic + '</div><div class="tinfo2"><div class="tname">' + (c.logo ? '<span class="tlogo ' + (monoCls(c) || '') + '" style="background:' + logoBg(c) + '"><img src="' + esc(c.logo) + '" alt="' + esc(c.nom) + '"></span>' : '<b>' + esc(c.nom) + '</b>') + '</div>' +
+          '<div class="tnums"><div><b>' + k.total + '</b><span>' + (fg ? 'figurines' : 'jeux') + '</span></div>' + (fg ? '' : '<div><b>' + k.complets + '</b><span>complets</span></div><div><b>' + k.loose + '</b><span>loose</span></div>') + (k.demat ? '<div><b>' + k.demat + '</b><span>démat</span></div>' : '') + '</div>' +
+          '<div class="tval"><span>Valeur estimée</span><b>' + eur(k.valeur) + '</b></div></div></a>';
       });
       h += '</div>';
     });
@@ -456,12 +468,12 @@
     const T = { machines: 0, achat: 0, valeurM: 0, jeux: 0, valeurJ: 0, phys: 0, comp: 0, loose: 0, demat: 0, plat: 0 };
     let rows = '';
     brandList().forEach((b) => {
-      const cs = DB.consoles.filter((c) => c.marque === b), ks = cs.map(counters);
+      const cs = DB.consoles.filter((c) => c.marque === b), ks = cs.map(counters), kg = cs.filter((c) => !isFig(c)).map(counters);
       const ms = [].concat(...cs.map((c) => c.machines));
       const r = {
         machines: ms.length, achat: ms.reduce((s, m) => s + (parseEuro(m.achat) || 0), 0), valeurM: ms.reduce((s, m) => s + (Number(m.valeur) || 0), 0),
-        jeux: ks.reduce((s, k) => s + k.total, 0), valeurJ: ks.reduce((s, k) => s + k.valeur, 0), phys: ks.reduce((s, k) => s + k.physiques, 0),
-        comp: ks.reduce((s, k) => s + k.complets, 0), loose: ks.reduce((s, k) => s + k.loose, 0), demat: ks.reduce((s, k) => s + k.demat, 0), plat: ks.reduce((s, k) => s + k.platine, 0),
+        jeux: kg.reduce((s, k) => s + k.total, 0), valeurJ: ks.reduce((s, k) => s + k.valeur, 0), phys: kg.reduce((s, k) => s + k.physiques, 0),
+        comp: kg.reduce((s, k) => s + k.complets, 0), loose: kg.reduce((s, k) => s + k.loose, 0), demat: kg.reduce((s, k) => s + k.demat, 0), plat: kg.reduce((s, k) => s + k.platine, 0),
       };
       Object.keys(T).forEach((x) => { T[x] += r[x]; });
       rows += '<tr><td><span class="dot" style="background:' + brandColor(b) + '"></span>' + esc(b) + '</td><td>' + r.machines + '</td><td>' + dash(r.achat, eur) + '</td><td>' + dash(r.valeurM, eur) + '</td><td>' + r.jeux + '</td><td>' + dash(r.valeurJ, eur) + '</td><td>' + r.phys + '</td><td>' + r.comp + '</td><td>' + r.loose + '</td><td>' + r.demat + '</td><td>' + r.plat + '</td></tr>';
@@ -499,7 +511,7 @@
     const sel = (key, list, cur, all) => '<select data-f="' + key + '"><option value="">' + all + '</option>' + list.map((x) => '<option' + (x === cur ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>';
 
     let h = '<div class="pagehead">' + logoHtml(c, true) + '<h2 class="page" style="color:' + c.couleur + '">' + esc(c.nom) + '</h2>' +
-      '<div class="pageactions"><button class="btn small" data-act="edit-console" data-c="' + c.id + '">✏️ Modifier la console</button><button class="btn small danger" data-act="del-console" data-c="' + c.id + '">🗑 Supprimer</button></div></div>';
+      (() => { const A = '<button class="btn small" data-act="edit-console" data-c="' + c.id + '">✏️ Modifier la console</button><button class="btn small danger" data-act="del-console" data-c="' + c.id + '">🗑 Supprimer la console</button>'; return isMob() ? '<details class="pmenu"><summary class="btn small">⋯ Actions</summary><div class="pmenu-box">' + A + '</div></details>' : '<div class="pageactions">' + A + '</div>'; })() + '</div>';
     h += '<p class="sub">' + esc(c.marque) + ' · support : ' + esc(c.support) + '</p>';
     h += '<div class="grid stats">' + stat(k.total, 'Total') + stat(k.physiques, 'Physiques') + stat(k.complets, 'Complets') + stat(k.loose, 'Loose') +
       stat(k.notices, 'Notices manquantes') + (k.demat ? stat(k.demat, 'Dématérialisés') : '') + (k.boites ? stat('📦 ' + k.boites, 'Boîtes seules') : '') + stat('🏆 ' + k.platine, 'Terminés à 100 %') + stat('⭐ ' + k.speciales, 'Éditions spéciales') + (isSwitch2(c) && k.gamekeys ? stat('🔑 ' + k.gamekeys, 'Game-Key Cards') : '') + stat(eur(k.valeur), 'Valeur estimée') + '</div>';
@@ -623,6 +635,24 @@
     document.querySelectorAll('.spine[data-src]').forEach((el) => { const src = el.dataset.src; if (src) domColor(el.dataset.gid, src, (col) => el.style.setProperty('--sp', col)); });
   }
 
+  const itemsOf = (c, list) => list.map((g) => ({ c, g }));
+  function shelfHtml(items) { return '<div class="shelf">' + items.map((x) => spineHtml(x.c, x.g)).join('') + '</div>'; }
+  function wallHtml(items) {
+    return '<div class="wall">' + items.map(({ c, g }) => '<a class="vit' + rowClass(g) + '" href="#/game/' + c.id + '/' + g.id + '" data-act="view-game" data-c="' + c.id + '" data-id="' + g.id + '" data-sk="' + c.id + '|' + g.id + '" title="' + esc(g.nom || '') + '">' +
+      (g.image ? '<img src="' + esc(g.image) + '" alt="' + esc(g.nom) + '">' : '<span class="vph">' + (g.nom ? esc(g.nom) : '🎮') + '</span>') +
+      '<span class="vcap"><b>' + esc(g.nom || 'Sans titre') + '</b>' + (HIDE_PRICE ? '' : '<small>' + eur(g.prixEstime) + '</small>') + '</span></a>').join('') + '</div>';
+  }
+  function cardsHtml(items, showCons) {
+    return '<div class="grid cards">' + items.map(({ c, g }) =>
+      '<div class="game' + rowClass(g) + (S.sel.has(c.id + '|' + g.id) ? ' picked' : '') + '" data-act="view-game" data-c="' + c.id + '" data-id="' + g.id + '" data-sk="' + c.id + '|' + g.id + '">' +
+      '<div class="gcover">' + cover(g, 'card') + '</div><div class="gbody"><h4>' + gameTitle(g) + gameIcons(g) + '</h4>' +
+      '<div class="row">' + (showCons ? '<span class="pill">' + esc(c.nom) + '</span>' : '') + pill(statut(g)) + pill(g.qualite) + (g.version ? '<span class="pill">' + esc(g.version) + '</span>' : '') + (g.gamekey ? '<span class="pill e-info">🔑 Game-Key Card</span>' : '') + (g.pretQui ? '<span class="pill e-mauvais" title="Prêté">🤝 ' + esc(g.pretQui) + '</span>' : '') + '</div>' +
+      '<p>' + esc([g.licence, g.anneeSortie].filter(Boolean).join(' · ')) + '</p>' +
+      (g.special && g.editionNote ? '<p class="goldtxt clamp2" title="' + esc(g.editionNote) + '">⭐ ' + esc(g.editionNote) + '</p>' : '') +
+      (g.notes ? '<p class="clamp2">' + esc(g.notes.slice(0, 120)) + (g.notes.length > 120 ? '…' : '') + '</p>' : '') +
+      '<div class="gfoot"><span class="price' + (g.prixEstime == null ? ' none' : '') + '" title="' + (g.prixDate ? 'Estimation du ' + fdate(g.prixDate) : "Date de l'estimation non renseignée") + '">' + eur(g.prixEstime) + '</span></div></div></div>').join('') + '</div>';
+  }
+
   function paintConsole() {
     const c = consoleById(route()[1]); if (!c) return;
     const list = filteredGames(c), dm = tabOf(c) === 'demat';
@@ -631,28 +661,16 @@
     let h = '';
     if (!list.length) { $('#results').innerHTML = h + '<div class="card">Aucun jeu ne correspond.</div>'; S.curKeys = []; paintBulk(); return; }
 
-    if (S.mode === 'spine') {
-      h += '<div class="shelf">' + list.map((g) => spineHtml(c, g)).join('') + '</div>';
-    } else if (S.mode === 'wall') {
-      h += '<div class="wall">' + list.map((g) => '<a class="vit' + rowClass(g) + '" href="#/game/' + c.id + '/' + g.id + '" data-act="view-game" data-c="' + c.id + '" data-id="' + g.id + '" title="' + esc(g.nom || '') + '">' +
-        (g.image ? '<img src="' + esc(g.image) + '" alt="' + esc(g.nom) + '">' : '<span class="vph">' + (g.nom ? esc(g.nom) : '🎮') + '</span>') +
-        '<span class="vcap"><b>' + esc(g.nom || 'Sans titre') + '</b>' + (HIDE_PRICE ? '' : '<small>' + eur(g.prixEstime) + '</small>') + '</span></a>').join('') + '</div>';
-    } else if (S.mode === 'cards') {
-      h += '<div class="grid cards">' + list.map((g) =>
-        '<div class="game' + rowClass(g) + '" data-act="view-game" data-c="' + c.id + '" data-id="' + g.id + '">' +
-        '<div class="gcover">' + cover(g, 'card') + '</div><div class="gbody"><h4>' + gameTitle(g) + gameIcons(g) + '</h4>' +
-        '<div class="row">' + pill(statut(g)) + pill(g.qualite) + (g.version ? '<span class="pill">' + esc(g.version) + '</span>' : '') + (g.gamekey ? '<span class="pill e-info">🔑 Game-Key Card</span>' : '') + '</div>' +
-        '<p>' + esc([g.licence, g.anneeSortie].filter(Boolean).join(' · ')) + '</p>' +
-        (g.special && g.editionNote ? '<p class="goldtxt">⭐ ' + esc(g.editionNote) + '</p>' : '') +
-        (g.notes ? '<p>' + esc(g.notes.slice(0, 90)) + (g.notes.length > 90 ? '…' : '') + '</p>' : '') +
-        '<div class="gfoot"><span class="price' + (g.prixEstime == null ? ' none' : '') + '" title="' + (g.prixDate ? 'Estimation du ' + fdate(g.prixDate) : "Date de l'estimation non renseignée") + '">' + eur(g.prixEstime) + '</span></div></div></div>').join('') + '</div>';
-    } else {
+    if (S.mode === 'spine') h += shelfHtml(itemsOf(c, list));
+    else if (S.mode === 'wall') h += wallHtml(itemsOf(c, list));
+    else if (S.mode === 'cards') h += cardsHtml(itemsOf(c, list));
+    else {
       const th = (k, l) => '<th data-act="sort" data-k="' + k + '">' + l + (S.sort[c.id] && S.sort[c.id].key === k ? (S.sort[c.id].dir > 0 ? ' ▲' : ' ▼') : '') + '</th>';
       h += '<div class="tablewrap"><table><thead><tr>' + (READONLY ? '' : '<th class="chk"><input type="checkbox" data-selall title="Tout sélectionner"></th>') + th('nom', 'Jeu') + (dm ? '' : th('support', c.support) + th('boite', 'Boîte') + th('notice', 'Notice') + th('qualite', 'Qualité')) +
         th('quantite', 'Qté') + th('prixEstime', 'Estimé') + th('achat', 'Prix d\'achat & Magasin') + th('version', 'Version') + th('anneeSortie', 'Sortie') + th('anneeAchat', 'Achat') +
         th('test', 'Test') + th('desc100', '100 %') + '<th>Notes</th><th></th></tr></thead><tbody>';
       list.forEach((g) => {
-        h += '<tr class="' + rowClass(g).trim() + '" data-act="view-game" data-c="' + c.id + '" data-id="' + g.id + '" style="cursor:pointer">' + (READONLY ? '' : '<td class="chk"><input type="checkbox" data-sel="' + c.id + '|' + g.id + '"' + (S.sel.has(c.id + '|' + g.id) ? ' checked' : '') + '></td>') + '<td><div class="tcell">' + cover(g, 'sm') +
+        h += '<tr class="' + rowClass(g).trim() + '" data-act="view-game" data-c="' + c.id + '" data-id="' + g.id + '" data-sk="' + c.id + '|' + g.id + '" style="cursor:pointer">' + (READONLY ? '' : '<td class="chk"><input type="checkbox" data-sel="' + c.id + '|' + g.id + '"' + (S.sel.has(c.id + '|' + g.id) ? ' checked' : '') + '></td>') + '<td><div class="tcell">' + cover(g, 'sm') +
           '<span class="title">' + gameTitle(g) + gameIcons(g) + '</span>' + (g.verifier ? ' <span class="pill e-mauvais">à vérifier</span>' : '') + '</div></td>' +
           (dm ? '' : '<td>' + pill(g.support) + '</td><td>' + pill(g.boite) + '</td><td>' + pill(g.notice) + '</td><td>' + pill(g.qualite) + '</td>') + '<td class="n">' + g.quantite + '</td><td class="n">' + eur(g.prixEstime) + (g.prixDate ? '<small class="pdate' + (isStale(g) ? ' old' : '') + '">' + (isStale(g) ? '⏳ ' : '') + fdate(g.prixDate) + '</small>' : '') + '</td>' +
           '<td class="nowrap">' + esc(g.achat) + '</td><td>' + esc(g.version) + '</td><td class="n">' + esc(g.anneeSortie) + '</td><td class="n">' + esc(g.anneeAchat) + '</td><td>' + esc(g.test) + '</td>' +
@@ -671,7 +689,8 @@
   function wishView(key) {
     const l = DB.wishlists[key];
     const mn = l.reduce((s, w) => s + (w.prixMin || 0) * (w.quantite || 1), 0), mx = l.reduce((s, w) => s + (w.prixMax || 0) * (w.quantite || 1), 0);
-    return '<div class="pagehead"><h2 class="page">Wishlist ' + esc(wishName(key)) + '</h2><div class="pageactions"><button class="btn small" data-act="wshare" data-k="' + key + '">🔗 Partager cette liste</button><button class="btn small" data-act="rename-wishlist" data-k="' + key + '">✏️ Renommer</button><button class="btn small danger" data-act="del-wishlist" data-k="' + key + '">🗑 Supprimer la liste</button></div></div><p class="sub">' + l.length + ' jeux à acheter · ' + new Set(l.map((w) => w.groupeLabel ? 'L' + plain(w.groupeLabel) : 'G' + (w.groupe || 0))).size + ' console' + (l.length && new Set(l.map((w) => w.groupeLabel ? 'L' + plain(w.groupeLabel) : 'G' + (w.groupe || 0))).size > 1 ? 's' : '') + (HIDE_PRICE ? '' : ' · budget estimé ' + eur(mn) + ' à ' + eur(mx) + ' (lignes sans prix chiffré ignorées)') + '</p>' +
+    const ACTS = '<button class="btn small" data-act="wshare" data-k="' + key + '">🔗 Partager cette liste</button><button class="btn small" data-act="rename-wishlist" data-k="' + key + '">✏️ Renommer</button><button class="btn small danger" data-act="del-wishlist" data-k="' + key + '">🗑 Supprimer la liste</button>';
+    return '<div class="pagehead"><h2 class="page">Wishlist ' + esc(wishName(key)) + '</h2>' + (isMob() ? '<details class="pmenu"><summary class="btn small">⋯ Actions</summary><div class="pmenu-box">' + ACTS + '</div></details>' : '<div class="pageactions">' + ACTS + '</div>') + '</div><p class="sub">' + l.length + ' jeux à acheter · ' + new Set(l.map((w) => w.groupeLabel ? 'L' + plain(w.groupeLabel) : 'G' + (w.groupe || 0))).size + ' console' + (l.length && new Set(l.map((w) => w.groupeLabel ? 'L' + plain(w.groupeLabel) : 'G' + (w.groupe || 0))).size > 1 ? 's' : '') + (HIDE_PRICE ? '' : ' · budget estimé ' + eur(mn) + ' à ' + eur(mx) + ' (lignes sans prix chiffré ignorées)') + '</p>' +
       '<div class="toolbar"><input id="wishQ" type="search" placeholder="Filtrer…">' +
       '<label class="muted"><input type="checkbox" id="wishPrio"> Prioritaires</label><label class="muted"><input type="checkbox" id="wishCol"> ⭐ Collectors</label><span class="spacer"></span>' +
       '<div class="seg"><button data-act="wmode" data-m="table" class="' + (S.wishMode === 'table' ? 'on' : '') + '">Tableau</button><button data-act="wmode" data-m="cards" class="' + (S.wishMode === 'cards' ? 'on' : '') + '">Cartes</button><button data-act="wmode" data-m="wall" class="' + (S.wishMode === 'wall' ? 'on' : '') + '">Vitrine</button></div>' +
@@ -825,7 +844,7 @@
       const hidden = (f.showIf && !values[f.showIf]) || (f.hideIf && [].concat(f.hideIf).some((n) => values[n])) ? ' hidden' : '';
       h += '<div class="field' + (f.wide ? ' wide' : '') + (f.type === 'check' ? ' checkfield' : '') + '"' + (f.showIf ? ' data-if="' + f.showIf + '"' : '') + (f.hideIf ? ' data-hideif="' + [].concat(f.hideIf).join(' ') + '"' : '') + ' style="' + (hidden ? 'display:none' : '') + '">';
       if (f.type === 'check') {
-        h += '<label>' + esc(f.label) + '</label><label class="chk"><input type="checkbox" name="' + f.k + '"' + (v ? ' checked' : '') + '> Oui</label>';
+        h += '<label class="chk"><input type="checkbox" name="' + f.k + '"' + (v ? ' checked' : '') + '> <span>' + esc(f.label) + '</span></label>';
       } else {
         h += '<label>' + esc(f.label) + '</label>';
         if (f.type === 'images') {
@@ -995,6 +1014,8 @@
       { k: 'notice', label: 'Notice', type: 'choice', opt: 'notices', hideIf: 'demat' },
       { k: 'qualite', label: 'Qualité globale', type: 'choice', opt: 'etats', hideIf: 'demat' },
       ...(isSwitch2(c) || isPS5(c) ? [linkField(c)] : []),
+      { k: 'pretQui', label: '🤝 Prêté à (laisser vide si le jeu est à la maison)', ph: 'ex. Thomas' },
+      { k: 'pretDepuis', label: 'Prêté depuis le', type: 'date' },
       { k: 'exemplaire', label: 'Exemplaire', ph: 'ex. Exemplaire 2 (si tu en as plusieurs)' },
       { k: 'quantite', label: 'Quantité', type: 'number' },
       { k: 'prixEstime', label: 'Prix estimé (€)', type: 'number' },
@@ -1091,12 +1112,51 @@
       link(prev, 'Précédent (←)', '‹ Précédent') + link(next, 'Suivant (→)', 'Suivant ›') + '<button class="btn small" data-act="edit-game" data-c="' + cid + '" data-id="' + gid + '">✏️ Modifier</button></div>';
     h += '<div class="vstage' + rowClass(g) + '"><div class="vleft"><div class="vcover">' +
       (g.image ? '<img id="vmain" class="zoomable" data-act="zoom" data-src="' + esc(g.image) + '" src="' + esc(g.image) + '" alt="">' : '<span class="vnone">🎮</span>') + '</div>' +
-      ((g.image ? 1 : 0) + edImgs(g).length > 1 ? '<div class="vthumbs">' + [g.image].concat(edImgs(g)).filter(Boolean).map((u, i) => '<button' + (i === 0 ? ' class="on"' : '') + ' data-act="vswap" data-src="' + esc(u) + '" title="' + (g.image && i === 0 ? 'Jaquette' : 'Édition collector') + '"><img src="' + esc(u) + '" alt=""></button>').join('') + '</div>' : '') + '</div>' +
+      ((g.image ? 1 : 0) + edImgs(g).length > 1 ? '<div class="vthumbs">' + [g.image].concat(edImgs(g)).filter(Boolean).map((u, i) => '<button' + (i === 0 ? ' class="on"' : '') + ' data-act="vswap" data-src="' + esc(u) + '" title="' + (g.image && i === 0 ? 'Jaquette' : 'Édition collector') + '"><img src="' + esc(u) + '" alt=""></button>').join('') + '</div>' : '') + (isCaseGame(c, g) ? caseHtml() : '') + '</div>' +
       '<div class="vside">' + gBadges(g, st) + '<h2 class="vtitle">' + gameTitle(g) + '</h2><p class="dsub">' + [c.nom, g.licence, g.version, g.anneeSortie].filter(Boolean).map(esc).join(' · ') + '</p>' +
       '<div class="dsubsec"><h4>État de l\'exemplaire</h4>' + gStates(c, g) + '</div>' + gValue(c, g) + gMore(g) + '</div></div>';
     return h;
   }
-
+  /* Boîte 3D qui s'ouvre (ton test d'animation) – réservée pour l'instant à Sonic Unleashed sur Wii */
+  const isCaseGame = (c, g) => /^wii$/i.test((c.nom || '').trim()) && /sonic\s*unleashed/i.test(g.nom || '');
+  const BX = 'images/boite/unleashed-wii-';
+  function boxOverlay() {
+    let ov = $('#bxov'); if (ov) return ov;
+    ov = document.createElement('div'); ov.id = 'bxov'; ov.className = 'bxov';
+    ov.innerHTML = '<div class="bxtop"><img src="' + BX + 'logo.webp" alt=""><button class="bxbtn" data-bx="close">✕ Fermer</button></div>' +
+      '<div class="bxstage" id="bxstage"><div class="bxpose"><div class="bxrot" id="bxrot"><div class="bxbox">' +
+      '<div class="bxf bxback" style="background-image:url(' + BX + 'back.webp)"></div><div class="bxf bxtray"></div>' +
+      '<div class="bxf bxspine" style="background-image:url(' + BX + 'spine.webp)"></div><div class="bxf bxspine bxin"></div><div class="bxf bxedge bxr"></div><div class="bxf bxedge bxt"></div><div class="bxf bxedge bxb"></div>' +
+      '<div class="bxdiscwrap"><div class="bxdisc" style="background-image:url(' + BX + 'disc.webp)"></div></div>' +
+      '<div class="bxdoor"><div class="bxf bxfront" style="background-image:url(' + BX + 'front.webp)"></div><div class="bxf bxinner"></div></div>' +
+      '</div></div></div></div><div class="bxbar"><button class="bxbtn p" data-bx="tog" id="bxtog">Ouvrir la boîte</button><button class="bxbtn" data-bx="spin" id="bxspin">↻ Faire tourner</button></div>' +
+      '<div class="bxcap">Glisse au doigt ou à la souris pour tourner la boîte et voir la tranche et le dos.</div>';
+    document.body.appendChild(ov);
+    const st = $('#bxstage'), rot = $('#bxrot'), tog = $('#bxtog'), sp = $('#bxspin');
+    const B = ov.bx = { ry: 24, rx: 6, auto: false, raf: 0, t: 0 };
+    const apply = () => { rot.style.setProperty('--ry', B.ry + 'deg'); rot.style.setProperty('--rx', B.rx + 'deg'); };
+    B.apply = apply;
+    B.setOpen = (v) => { st.classList.toggle('open', v); tog.textContent = v ? 'Fermer la boîte' : 'Ouvrir la boîte'; if (v) { B.ry = 14; B.rx = 6; apply(); } };
+    const loop = () => { if (!B.auto) return; B.ry += 0.6; apply(); B.raf = requestAnimationFrame(loop); };
+    B.show = () => { ov.classList.add('on'); B.setOpen(false); B.ry = 24; B.rx = 6; apply(); clearTimeout(B.t); B.t = setTimeout(() => B.setOpen(true), 600); };
+    B.hide = () => { ov.classList.remove('on'); B.auto = false; cancelAnimationFrame(B.raf); clearTimeout(B.t); sp.textContent = '↻ Faire tourner'; };
+    ov.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-bx]'); if (!b) return;
+      if (b.dataset.bx === 'close') B.hide();
+      else if (b.dataset.bx === 'tog') B.setOpen(!st.classList.contains('open'));
+      else if (b.dataset.bx === 'spin') { B.auto = !B.auto; sp.textContent = B.auto ? '■ Arrêter' : '↻ Faire tourner'; if (B.auto) loop(); }
+    });
+    let dx, dy, dr = false;
+    st.addEventListener('pointerdown', (e) => { dr = true; dx = e.clientX; dy = e.clientY; st.classList.add('drag'); try { st.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } B.auto = false; sp.textContent = '↻ Faire tourner'; });
+    st.addEventListener('pointermove', (e) => { if (!dr) return; B.ry += (e.clientX - dx) * 0.5; B.rx = Math.max(-40, Math.min(40, B.rx - (e.clientY - dy) * 0.3)); dx = e.clientX; dy = e.clientY; apply(); });
+    const up = () => { dr = false; st.classList.remove('drag'); };
+    st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ov.classList.contains('on')) B.hide(); });
+    window.addEventListener('hashchange', () => { if (ov.classList.contains('on')) B.hide(); });
+    return ov;
+  }
+  const caseHtml = () => '<button class="btn small boxbtn" data-act="box-open" type="button">📦 Voir la boîte en 3D</button>';
+  const initCase = () => {};
   let LAST_VIEW = null;
   function showModal(title, html, wide, expandHref, isZoom) {
     if (!isZoom) LAST_VIEW = { title, html, wide, expandHref };
@@ -1261,7 +1321,7 @@
   /* ---------- 9b. Statistiques ---------- */
   function statsView() {
     const rows = [];
-    DB.consoles.forEach((c) => c.games.forEach((g) => { if (!g.boiteSeule) rows.push({ c, g, q: Number(g.quantite) || 1 }); }));
+    DB.consoles.forEach((c) => c.games.forEach((g) => { if (!g.boiteSeule && !isFig(c)) rows.push({ c, g, q: Number(g.quantite) || 1 }); }));
     const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
     const hbars = (items, fmt) => {
       const max = Math.max(1, ...items.map((i) => i.v));
@@ -1292,7 +1352,11 @@
     let cum = 0;
     const cols = ys.map((y) => { cum += yrs[y]; return '<div class="vcol"><b>' + yrs[y] + '</b><div class="vb"><i style="height:' + Math.max(3, yrs[y] / ymax * 100) + '%"></i></div><span>' + y + '</span><small>Σ ' + cum + '</small></div>'; }).join('');
 
-    const top = rows.filter((x) => x.g.prixEstime).sort((a, b) => b.g.prixEstime - a.g.prixEstime).slice(0, 8);
+    const top = rows.filter((x) => x.g.prixEstime).sort((a, b) => b.g.prixEstime - a.g.prixEstime).slice(0, 10);
+    const vy = {}; rows.forEach((x) => { const y = (String(x.g.anneeAchat || '').match(/(19|20)\d\d/) || [])[0]; if (y && x.g.prixEstime) vy[y] = (vy[y] || 0) + x.g.prixEstime * x.q; });
+    const perYearVal = Object.keys(vy).sort().map((y) => ({ l: y, col: 'var(--accent)', v: vy[y] }));
+    const vl = {}; rows.forEach((x) => { const l = x.g.licence; if (l && x.g.prixEstime) vl[l] = (vl[l] || 0) + x.g.prixEstime * x.q; });
+    const perLicVal = Object.keys(vl).sort((a, b) => vl[b] - vl[a]).slice(0, 12).map((l) => ({ l: esc(l), col: '#8e6bd8', v: vl[l] }));
     const card = (t, body) => '<div class="card"><h3>' + t + '</h3>' + body + '</div>';
     const items = [
       ['marques', card('Jeux par marque', hbars(brands, null) + (HIDE_PRICE ? '' : '<p class="muted" style="margin:10px 0 0">Valeur estimée : ' + brands.map((b) => b.l + ' <b>' + eur(b.val) + '</b>').join(' · ') + '</p>'))],
@@ -1300,7 +1364,9 @@
       ['console', card('Jeux par console', hbars(perConsole, null))],
       ['valeur', card('Valeur estimée par console', hbars(perValue, eur))],
       ['qualite', card('Qualité globale', hbars(qual, null))],
-      ['top', HIDE_PRICE ? '' : card('Les jeux les plus chers', '<ol class="toplist">' + top.map((x) => '<li><span>' + esc(x.g.nom || 'Sans titre') + ' <small class="muted">' + esc(x.c.nom) + '</small></span><b>' + eur(x.g.prixEstime) + '</b></li>').join('') + '</ol>')],
+      ['valAnnee', HIDE_PRICE || !perYearVal.length ? '' : card('Valeur estimée par année d\'achat', hbars(perYearVal, eur))],
+      ['valLic', HIDE_PRICE || !perLicVal.length ? '' : card('Valeur estimée par licence (12 premières)', hbars(perLicVal, eur))],
+      ['top', HIDE_PRICE ? '' : card('Top 10 des jeux les plus chers', '<ol class="toplist">' + top.map((x) => '<li><span>' + esc(x.g.nom || 'Sans titre') + ' <small class="muted">' + esc(x.c.nom) + '</small></span><b>' + eur(x.g.prixEstime) + '</b></li>').join('') + '</ol>')],
       ['hist', histChart()],
       ['annees', card('Évolution : jeux achetés par année', ys.length ? '<div class="vchart">' + cols + '</div><p class="muted" style="margin:6px 0 0">Σ = total cumulé.' + (unknown ? ' ' + unknown + ' jeux sans année d\'achat ne sont pas comptés.' : '') + '</p>' : '<p class="muted">Renseigne l\'« Année d\'achat » de tes jeux pour voir ce graphique.</p>')],
     ].filter((x) => x[1]);
@@ -1357,7 +1423,11 @@
     };
     const hay = [src.nom, src.description, src.version, src.groupeLabel, src.cat].join(' ').toLowerCase();
     const guess = (DB.consoles.find((c) => src.groupeLabel && plain(c.nom) === plain(src.groupeLabel)) || DB.consoles.find((c) => hay.indexOf(c.nom.toLowerCase()) >= 0) || consoleById(route()[1]) || DB.consoles[0]).id;
-    openForm('Acheté ! Dans quelle console ranger ce jeu ?', [{ k: 'cid', label: 'Console', type: 'select', opts: DB.consoles.map((c) => c.id), names: DB.consoles.map((c) => c.nom) }], { cid: guess }, (v) => {
+    const est = kind === 'wish' ? (src.prixMax || src.prixMin || '') : (parseEuro(src.prix) || '');
+    openForm('Acheté ! Où le ranger, et à quel prix ?', [{ k: 'cid', label: 'Console', type: 'select', opts: DB.consoles.map((c) => c.id), names: DB.consoles.map((c) => c.nom) },
+      { k: 'paye', label: 'Prix payé (€)', type: 'number', ph: 'ex. 25' }, { k: 'magasin', label: 'Magasin / site', ph: 'ex. Cash Express, Vinted, Micromania…' }, { k: 'date', label: 'Date d\'achat', type: 'date' }], { cid: guess, paye: est, magasin: kind === 'order' ? (src.site || '') : '', date: new Date().toISOString().slice(0, 10) }, (v) => {
+      if (v.paye !== '' && v.paye != null || v.magasin) { pre.achat = [v.paye !== '' && v.paye != null ? String(v.paye).replace('.', ',') + '€' : '', v.magasin].filter(Boolean).join(' - '); }
+      if (v.date) pre.anneeAchat = v.date.slice(0, 4);
       editGame(v.cid, null, pre, () => {
         if (kind === 'wish') DB.wishlists[key] = DB.wishlists[key].filter((x) => x.id !== id); else DB.commandes = DB.commandes.filter((x) => x.id !== id);
         save(); renderNav(); refresh(); toast('Ajouté à ta collection (retiré de la liste)');
@@ -1445,13 +1515,14 @@
   function checkView() {
     const s = sync();
     return '<h2 class="page">Brocante</h2><p class="sub">' + (READONLY ? 'Tape un titre : tu sauras tout de suite si Fazerbleu l\'a déjà (pratique avant d\'offrir un jeu !).' : 'Tape un titre : je te dis si tu l\'as déjà, s\'il est dans tes wishlists ou déjà commandé.') + '</p>' +
-      '<input id="checkQ" class="bigsearch" type="search" placeholder="Titre du jeu…" autocomplete="off">' +
-      (READONLY ? '' : s.token ? '<p><button class="btn small" data-act="sync-pull">⟳ Récupérer la dernière version (cloud)</button> <span class="muted" id="syncMsg">' + syncInfo() + '</span></p>'
+      '<div class="checkbar"><input id="checkQ" class="bigsearch" type="search" placeholder="Titre du jeu…" autocomplete="off"></div><div id="verdict"></div>' +
+      (READONLY ? '' : s.token ? '<p class="syncline"><button class="btn small" data-act="sync-pull">⟳ Récupérer la dernière version (cloud)</button><span class="muted" id="syncMsg" style="display:block;margin-top:6px">' + syncInfo() + '</span></p>'
         : '<p class="muted">Astuce : active la synchronisation dans « Paramètres » pour retrouver ta collection à jour sur ce téléphone.</p>') + '<div id="checkRes"></div>';
   }
   function paintCheck() {
     const words = plain($('#checkQ').value).split(/[^a-z0-9]+/).filter(Boolean), out = $('#checkRes');
-    if (!words.length) { out.innerHTML = ''; return; }
+    const vd = $('#verdict');
+    if (!words.length) { out.innerHTML = ''; if (vd) vd.innerHTML = '<div class="verdict idle">Tape un titre…</div>'; return; }
     const hit = (x) => { const t = plain([x.nom, x.version, x.licence].join(' ')); return x.nom && words.every((w) => t.indexOf(w) >= 0); };
     const mine = [];
     DB.consoles.forEach((c) => c.games.forEach((g) => { if (hit(g)) mine.push({ c, g }); }));
@@ -1465,7 +1536,7 @@
     if (wish.length) h += '<h3 class="ck wish">⭐ ' + (READONLY ? 'Dans sa wishlist' : 'Dans tes wishlists') + ' (' + wish.length + ')</h3>' + wish.slice(0, 40).map((w) =>
       '<div class="ckrow">' + small(w) + '<div><b>' + esc(w.nom) + '</b>' + (w.priorite ? ' <span class="pill e-mauvais">priorité</span>' : '') + '<div class="muted">' + esc([w.version, w.description].filter(Boolean).join(' · ')) + '</div></div><b class="ckp">' + esc(w.prix || '') + '</b></div>').join('');
     if (orders.length) h += '<h3 class="ck">📦 Déjà commandé (' + orders.length + ')</h3>' + orders.map((o) => '<div class="ckrow">' + small(o) + '<div><b>' + esc(o.nom) + '</b><div class="muted">' + esc(o.site) + ' · ' + esc(o.statut) + '</div></div></div>').join('');
-    if (!mine.length) h = '<div class="ckno">' + (words.join('').length < 3 ? 'Continue à taper…' : (READONLY ? '🆕 Pas dans sa collection' : '🆕 Pas dans ta collection')) + '</div>' + h;
+    if (vd) vd.innerHTML = mine.length ? '<div class="verdict yes">✅ ' + (READONLY ? 'Il l\'a' : 'Je l\'ai') + (mine.length > 1 || (mine[0].g.quantite || 1) > 1 ? ' ×' + mine.reduce((n, x) => n + (Number(x.g.quantite) || 1), 0) : '') + '</div>' : words.join('').length < 3 ? '<div class="verdict idle">Continue à taper…</div>' : '<div class="verdict no">❌ ' + (READONLY ? 'Il ne l\'a pas' : 'Je ne l\'ai pas') + (wish.length ? ' <small>⭐ dans la wishlist</small>' : '') + '</div>';
     out.innerHTML = h;
   }
 
@@ -1496,7 +1567,7 @@
   }
   const syncMsg = (t) => { const m = $('#syncMsg'); if (m) m.textContent = t; };
   function syncSaveToken() { const i = $('#syncToken'); if (i) setSync({ token: i.value.trim() }); }
-  async function cloudPush() {
+  async function cloudPush(auto) {
     try {
       syncSaveToken(); syncMsg('Envoi en cours…'); gistText = null;
       const id = await findGist(), body = { description: 'Collection Fazerbleu (sauvegarde privée)', files: {} };
@@ -1504,14 +1575,14 @@
         const remote = await readGist(id), s = sync();
         const nG = (x) => (x.consoles || []).reduce((n, c) => n + c.games.length, 0);
         if (nG(DB) === 0 && nG(remote) > 0) { syncMsg('Envoi bloqué : cet appareil est vide alors que ton cloud contient ta collection. Utilise « Récupérer depuis le cloud ».'); return; }
-        if (remote.modified && remote.modified !== s.lastRemote && !confirm('Le cloud contient des modifications faites depuis un autre appareil. Les écraser avec les données de cet appareil ?')) { syncMsg('Envoi annulé.'); return; }
+        if (remote.modified && remote.modified !== s.lastRemote && (auto || !confirm('Le cloud contient des modifications faites depuis un autre appareil. Les écraser avec les données de cet appareil ?'))) { syncMsg(auto ? 'Envoi automatique suspendu : le cloud a été modifié ailleurs (envoie à la main pour choisir).' : 'Envoi annulé.'); return; }
       }
       body.files[SYNC_FILE] = { content: JSON.stringify(DB) };
       /* on garde au passage la version précédente du cloud (un seul niveau, pour ne pas alourdir l'envoi) */
       if (id && gistText && gistText !== body.files[SYNC_FILE].content) body.files[PREV_FILE] = { content: gistText };
       if (id) { const g = await gh('/gists/' + id, { method: 'PATCH', body: JSON.stringify(body) }); if (g && g.updated_at) setSync({ remoteAt: g.updated_at }); }
       else { body.public = false; const g = await gh('/gists', { method: 'POST', body: JSON.stringify(body) }); setSync({ gistId: g.id, remoteAt: g.updated_at }); }
-      setSync({ last: Date.now(), lastRemote: DB.modified }); syncMsg(syncInfo()); toast('Collection envoyée dans le cloud'); renderNav(); if (['dashboard', ''].indexOf(route()[0]) >= 0) router();
+      setSync({ last: Date.now(), lastRemote: DB.modified }); syncMsg(syncInfo()); toast(auto ? '☁️ Sauvegarde automatique envoyée' : 'Collection envoyée dans le cloud'); renderNav(); if (['dashboard', ''].indexOf(route()[0]) >= 0) router();
     } catch (e) { syncMsg(e.message); toast(e.message); }
   }
   async function cloudPull() {
@@ -1757,19 +1828,39 @@
 
   /* ---------- 9l. Tous les jeux, complétion par licence, lot ---------- */
   const ETAT_FIELDS = ['support', 'boite', 'notice', 'qualite'];
-  const BULK = [['boite', 'Boîte'], ['notice', 'Notice'], ['qualite', 'Qualité globale'], ['support', 'Support (état)'], ['prixEstime', 'Prix estimé (€)'], ['licence', 'Licence / série'], ['platine', 'Terminé à 100 %'], ['special', 'Édition spéciale']];
+  const BULK = [['boite', 'Boîte'], ['notice', 'Notice'], ['qualite', 'Qualité globale'], ['support', 'Support (état)'], ['prixEstime', 'Prix estimé (€)'], ['licence', 'Licence / série'], ['platine', 'Terminé à 100 %'], ['special', 'Édition spéciale'], ['cid', 'Console (déplacer)']];
   const allLicences = () => [...new Set(DB.consoles.reduce((a, c) => a.concat(c.games.map((g) => g.licence).filter(Boolean)), []))].sort((x, y) => x.localeCompare(y, 'fr'));
   function selGames() {
     const out = [];
     S.sel.forEach((k) => { const [cid, gid] = k.split('|'), c = consoleById(cid), g = c && c.games.find((x) => x.id === gid); if (g) out.push({ c, g }); });
     return out;
   }
+  /* Appui long sur un jeu (cartes, vitrine, lignes) = on entre en sélection ; ensuite un simple toucher ajoute / retire */
+  (function () {
+    let t = null, sx = 0, sy = 0, fired = false;
+    const skOf = (e) => e.target.closest && e.target.closest('[data-sk]');
+    const toggle = (el) => { const k = el.dataset.sk; if (S.sel.has(k)) S.sel.delete(k); else S.sel.add(k); document.querySelectorAll('[data-sk="' + k + '"]').forEach((x) => { x.classList.toggle('picked', S.sel.has(k)); const cb = x.querySelector('input[data-sel]'); if (cb) cb.checked = S.sel.has(k); }); paintBulk(); };
+    document.addEventListener('touchstart', (e) => {
+      if (READONLY || ONLY || e.target.closest('input,button,select')) return;
+      const el = skOf(e); if (!el) return; fired = false; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+      clearTimeout(t); t = setTimeout(() => { fired = true; toggle(el); if (navigator.vibrate) navigator.vibrate(18); }, 480);
+    }, { passive: true });
+    document.addEventListener('touchmove', (e) => { if (t && (Math.abs(e.touches[0].clientX - sx) > 10 || Math.abs(e.touches[0].clientY - sy) > 10)) { clearTimeout(t); t = null; } }, { passive: true });
+    ['touchend', 'touchcancel'].forEach((n) => document.addEventListener(n, () => { clearTimeout(t); t = null; }, { passive: true }));
+    document.addEventListener('contextmenu', (e) => { if (skOf(e) && fired) e.preventDefault(); });
+    document.addEventListener('click', (e) => {
+      const el = skOf(e); if (!el || READONLY || e.target.closest('input,button,select')) return;
+      if (fired) { fired = false; e.preventDefault(); e.stopPropagation(); return; }
+      if (S.sel.size) { e.preventDefault(); e.stopPropagation(); toggle(el); }
+    }, true);
+  })();
   function paintBulk() {
     const el = $('#bulkbar'); if (!el) return;
     if (READONLY || !S.sel.size) { el.innerHTML = ''; return; }
     const f = S.bulkField || 'boite';
     let val;
     if (ETAT_FIELDS.indexOf(f) >= 0) val = '<select id="bkVal">' + (f === 'notice' ? DB.options.notices : DB.options.etats).map((x) => '<option>' + esc(x) + '</option>').join('') + '</select>';
+    else if (f === 'cid') val = '<select id="bkVal">' + orderedConsoles().map((x) => '<option value="' + x.id + '">' + esc(x.nom) + '</option>').join('') + '</select>';
     else if (f === 'prixEstime') val = '<input id="bkVal" type="number" step="0.01" min="0" placeholder="Prix en €">';
     else if (f === 'licence') val = '<input id="bkVal" list="bkLic" placeholder="Licence"><datalist id="bkLic">' + allLicences().map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>';
     else val = '<select id="bkVal"><option value="1">Oui</option><option value="">Non</option></select>';
@@ -1782,6 +1873,12 @@
     if (f === 'prixEstime') { if (raw === '' || isNaN(Number(raw))) { toast('Entre un prix'); return; } val = Number(raw); }
     else if (f === 'platine' || f === 'special') val = !!raw;
     else if (f === 'licence') { val = raw.trim(); if (!val) { toast('Entre une licence'); return; } }
+    if (f === 'cid') {
+      const dest = consoleById(raw); if (!dest) return;
+      snap('Déplacement de ' + list.length + ' jeu' + (list.length > 1 ? 'x' : '') + ' vers ' + dest.nom);
+      let mv = 0; list.forEach((x) => { if (x.c === dest) return; x.c.games.splice(x.c.games.indexOf(x.g), 1); dest.games.push(x.g); mv++; });
+      S.sel = new Set(); save(); renderNav(); refresh(); toast(mv + ' jeu' + (mv > 1 ? 'x déplacés' : ' déplacé') + ' vers ' + dest.nom, true); return;
+    }
     snap('Modification en lot de ' + list.length + ' jeu' + (list.length > 1 ? 'x' : ''));
     let n = 0, skip = 0;
     list.forEach((x) => {
@@ -1804,7 +1901,7 @@
     const F = S.all, c = F.tab === 'lic';
     const sel = (key, list, cur, all) => '<select data-fa="' + key + '"><option value="">' + all + '</option>' + list.map((x) => '<option value="' + esc(Array.isArray(x) ? x[0] : x) + '"' + ((Array.isArray(x) ? x[0] : x) === cur ? ' selected' : '') + '>' + esc(Array.isArray(x) ? x[1] : x) + '</option>').join('') + '</select>';
     let h = '<h2 class="page">Tous les jeux</h2><p class="sub">Toute la collection sur une seule page, toutes consoles confondues.</p>' +
-      '<div class="toolbar"><div class="seg"><button data-act="all-tab" data-t="jeux" class="' + (c ? '' : 'on') + '">Les jeux</button><button data-act="all-tab" data-t="lic" class="' + (c ? 'on' : '') + '">Complétion par licence</button></div></div>';
+      '<div class="toolbar"><div class="seg"><button data-act="all-tab" data-t="jeux" class="' + (c ? '' : 'on') + '">Les jeux</button><button data-act="all-tab" data-t="lic" class="' + (c ? 'on' : '') + '">Complétion par licence</button></div>' + (c ? '' : '<div class="seg">' + [['table', 'Tableau'], ['cards', 'Cartes'], ['wall', 'Vitrine'], ['spine', 'Tranches']].map((m) => '<button data-act="all-mode" data-m="' + m[0] + '" class="' + (S.allMode === m[0] ? 'on' : '') + '">' + m[1] + '</button>').join('') + '</div>') + '</div>';
     if (c) return h + '<div class="toolbar"><input data-fa="lq" type="search" placeholder="Chercher une licence…" value="' + esc(F.lq) + '"></div><div id="results"></div>';
     return h + '<div class="toolbar"><input data-fa="q" type="search" placeholder="Chercher (ex. Sonic)…" value="' + esc(F.q) + '">' +
       sel('cons', orderedConsoles().map((x) => [x.id, x.nom]), F.cons, 'Toutes consoles') + sel('licence', allLicences(), F.licence, 'Toutes licences') +
@@ -1867,10 +1964,12 @@
       const list = d.list.filter((e) => !q || e.n.toLowerCase().indexOf(q) >= 0).sort((a, b) => (b.own + b.wish.length) - (a.own + a.wish.length) || a.n.localeCompare(b.n, 'fr'));
       if (!list.length) { res.innerHTML = '<div class="card">Aucune licence renseignée. Ajoute une « Licence / série » à tes jeux (ou par lot depuis « Les jeux »).</div>'; return; }
       res.innerHTML = '<p class="muted">Possédés / (possédés + en wishlist). Chaque édition compte séparément (Standard et Choix des joueurs = 2) ; deux exemplaires d\'une même édition comptent une fois. Une ligne de wishlist est rattachée à la licence dont le nom apparaît dans son titre.</p><div class="licgrid">' + list.map((e) => {
-        const tot = e.own + e.wish.length, pct = tot ? Math.round(e.own / tot * 100) : 100;
+        const G = (DB.licGoals || {})[e.n], gt = G ? Number(G.total) || 0 : 0, tot = gt || e.own + e.wish.length, pct = tot ? Math.min(100, Math.round(e.own / tot * 100)) : 100;
+        const owned = plain(DB.consoles.reduce((a, c) => a.concat(c.games.filter((g) => g.licence === e.n).map((g) => g.nom + ' ' + (g.contenu || ''))), []).join(' | '));
+        const miss = G && G.missing ? G.missing.filter((t) => owned.indexOf(plain(t)) < 0) : [];
         return '<div class="licrow" data-act="all-lic" data-l="' + esc(e.n) + '" title="Voir ces jeux"><div class="licname"><b>' + esc(e.n) + '</b><small>' + esc([...e.cons].join(' · ')) + '</small></div>' +
-          '<div class="licbar"><i style="width:' + pct + '%"></i></div><div class="licnum"><b>' + e.own + '</b> possédé' + (e.own > 1 ? 's' : '') + (d.nw ? ' · <span class="' + (e.wish.length ? 'goldtxt' : 'muted') + '">' + e.wish.length + ' en wishlist</span> · ' + pct + ' %' : '') + '</div>' +
-          (e.wish.length ? '<div class="licwish">À trouver : ' + esc(e.wish.slice(0, 4).join(', ')) + (e.wish.length > 4 ? '…' : '') + '</div>' : '') + '</div>';
+          '<div class="licbar"><i style="width:' + pct + '%"></i></div>' + (gt ? '<div class="licnum licgoal"><b>' + e.own + ' / ' + gt + '</b> · il en manque <b>' + Math.max(0, gt - e.own) + '</b> · ' + pct + ' %</div>' : '') + '<div class="licnum"><b>' + e.own + '</b> possédé' + (e.own > 1 ? 's' : '') + (!gt && d.nw ? ' · <span class="' + (e.wish.length ? 'goldtxt' : 'muted') + '">' + e.wish.length + ' en wishlist</span> · ' + pct + ' %' : '') + '</div>' +
+          (miss.length ? '<div class="licwish">Il manque : ' + esc(miss.slice(0, 8).join(', ')) + (miss.length > 8 ? ' … (+' + (miss.length - 8) + ')' : '') + '</div>' : '') + (e.wish.length ? '<div class="licwish">En wishlist : ' + esc(e.wish.slice(0, 4).join(', ')) + (e.wish.length > 4 ? '…' : '') + '</div>' : '') + (READONLY ? '' : '<button class="btn small licedit" data-act="lic-goal" data-l="' + esc(e.n) + '">🎯 ' + (gt ? 'Modifier l\'objectif' : 'Définir un objectif') + '</button>') + '</div>';
       }).join('') + '</div>';
       return;
     }
@@ -1878,10 +1977,18 @@
     const nb = list.filter((x) => x.g.boiteSeule), lj = list.filter((x) => !x.g.boiteSeule), q = lj.reduce((s, x) => s + (Number(x.g.quantite) || 1), 0), v = lj.reduce((s, x) => s + (Number(x.g.prixEstime) || 0) * (Number(x.g.quantite) || 1), 0);
     let h = '<p class="muted">' + list.length + ' lignes · ' + q + ' exemplaires' + (nb.length ? ' · ' + nb.length + ' boîte' + (nb.length > 1 ? 's' : '') + ' seule' + (nb.length > 1 ? 's' : '') + ' (non comptée' + (nb.length > 1 ? 's' : '') + ')' : '') + (HIDE_PRICE ? '' : ' · valeur estimée ' + eur(v)) + '</p>';
     if (!list.length) { res.innerHTML = h + '<div class="card">Aucun jeu ne correspond.</div>'; S.curKeys = []; paintBulk(); return; }
-    h += '<div class="tablewrap"><table><thead><tr>' + (READONLY ? '' : '<th class="chk"><input type="checkbox" data-selall title="Tout sélectionner (les ' + list.length + ' jeux)"></th>') + '<th>Jeu</th><th>Console</th><th>Statut</th><th>Qualité</th><th>Qté</th>' + (HIDE_PRICE ? '' : '<th>Estimé</th>') + '<th>Licence</th></tr></thead><tbody>';
+    if (S.allMode !== 'table') {
+      const its = shown.map((x) => ({ c: x.c, g: x.g }));
+      h += S.allMode === 'wall' ? wallHtml(its) : S.allMode === 'spine' ? shelfHtml(its) : cardsHtml(its, true);
+      h += (list.length > shown.length ? '<div class="toolbar"><button class="btn" data-act="all-more">Afficher la suite (' + (list.length - shown.length) + ' restants)</button></div>' : '');
+      res.innerHTML = h; S.curKeys = list.map((x) => x.c.id + '|' + x.g.id); paintBulk();
+      if (S.allMode === 'spine') paintSpines();
+      return;
+    }
+    h += '<div class="tablewrap"><table class="alltable"><thead><tr>' + (READONLY ? '' : '<th class="chk"><input type="checkbox" data-selall title="Tout sélectionner (les ' + list.length + ' jeux)"></th>') + '<th>Jeu</th><th>Console</th><th>Statut</th><th>Qualité</th><th>Qté</th>' + (HIDE_PRICE ? '' : '<th>Estimé</th>') + '<th>Licence</th></tr></thead><tbody>';
     shown.forEach((x) => {
       const g = x.g, c = x.c;
-      h += '<tr class="' + rowClass(g).trim() + '" data-act="view-game" data-c="' + c.id + '" data-id="' + g.id + '" style="cursor:pointer">' + (READONLY ? '' : '<td class="chk"><input type="checkbox" data-sel="' + c.id + '|' + g.id + '"' + (S.sel.has(c.id + '|' + g.id) ? ' checked' : '') + '></td>') +
+      h += '<tr class="' + rowClass(g).trim() + '" data-act="view-game" data-c="' + c.id + '" data-id="' + g.id + '" data-sk="' + c.id + '|' + g.id + '" style="cursor:pointer">' + (READONLY ? '' : '<td class="chk"><input type="checkbox" data-sel="' + c.id + '|' + g.id + '"' + (S.sel.has(c.id + '|' + g.id) ? ' checked' : '') + '></td>') +
         '<td><div class="tcell">' + cover(g, 'sm') + '<span class="title">' + gameTitle(g) + gameIcons(g) + '</span></div></td><td>' + esc(c.nom) + '</td><td>' + pill(statut(g)) + '</td><td>' + pill(g.qualite) + '</td><td class="n">' + g.quantite + '</td>' +
         (HIDE_PRICE ? '' : '<td class="n">' + eur(g.prixEstime) + '</td>') + '<td>' + esc(g.licence) + '</td></tr>';
     });
@@ -1958,6 +2065,7 @@
   function aboutView() {
     const g = (t, body) => '<details class="guide"><summary>' + t + '</summary>' + body + '</details>';
     const log = [
+      ['1.6', 'Smartphone : bouton + flottant, barre du bas ovale en verre, filtres repliables, « Tous les jeux » en cartes / vitrine / tranches, appui long pour sélectionner plusieurs jeux · figurines hors des totaux · envoi cloud automatique · fenêtre d\'achat (prix + magasin) · objectifs par licence · prêts · statistiques enrichies · Brocante en grand · cartes de jeu de taille identique · tuiles de consoles allongées · animations d\'ouverture · boîtier Wii animé (Sonic Unleashed)'],
       ['1.5', 'Cloche d\'alertes + icônes sauvegarde et cloud dans la barre du haut · tableau de bord allégé · consoles collector épurées (détail au clic) · plusieurs photos par édition collector · Amiibo · version smartphone améliorée · « Général » · nouvelles icônes (impression, à propos, tous les jeux) · Microsoft en vert · correctif langue de la boîte'],
       ['1.4', 'Nom Pixelthèque (cliquable : retour au tableau de bord) · wishlists regroupées par console avec catégories par console, formulaire complet et bouton + · commandes en cartes / vitrine / tranches · consoles collector · jaquettes plus grandes avec retour au jeu · bouton d\'agrandissement · collector = une seule case · exemplaires boîte / loose ne sont plus des doublons'],
       ['1.3', 'Nouveau logo · champs Édition et Langue de la boîte · éditions différentes = pas de doublon, et chacune compte dans la complétion par licence · « Boîte seule » (non comptée dans tes jeux) · cartouches 2 en 1 avec la liste des jeux · choix de listes retirables (bouton −) · Notice en Oui / Non'],
@@ -2163,6 +2271,19 @@
       }
       case 'merge-dup': { const c = consoleById(d.c), gs = d.ids.split(',').map((i) => c && c.games.find((x) => x.id === i)).filter(Boolean); if (gs.length < 2) break; snap('Fusion de ' + gs.length + ' lignes « ' + (gs[0].nom || '') + ' »'); gs[0].quantite = gs.reduce((a, x) => a + (Number(x.quantite) || 1), 0); gs.slice(1).forEach((x) => c.games.splice(c.games.indexOf(x), 1)); save(); renderNav(); router(); toast('Lignes fusionnées', true); break; }
       case 'all-tab': S.all.tab = d.t; renderAll(); break;
+      case 'lic-goal': {
+        const l = d.l, G = (DB.licGoals || {})[l] || {};
+        openForm('Objectif – ' + l, [{ k: 'total', label: 'Nombre de jeux dans la série (ex. 31)', type: 'number' }, { k: 'missing', label: 'Liste des titres de la série (un par ligne, facultatif) : ceux que tu n\'as pas encore s\'affichent dans « Il manque »', type: 'textarea', wide: true }],
+          { total: G.total || '', missing: (G.missing || []).join('\n') }, (v) => {
+            DB.licGoals = DB.licGoals || {};
+            const t = Number(v.total) || 0, list = String(v.missing || '').split('\n').map((x) => x.trim()).filter(Boolean);
+            if (!t && !list.length) delete DB.licGoals[l]; else DB.licGoals[l] = { total: t || list.length, missing: list };
+            save(); closeModal(); renderAll();
+          });
+        break;
+      }
+      case 'box-open': boxOverlay().bx.show(); break;
+      case 'all-mode': S.allMode = d.m; renderAll(); break;
       case 'all-lic': S.all = Object.assign({}, S.all, { q: '', cons: '', statut: '', flag: '', licence: d.l, tab: 'jeux' }); S.allLimit = 200; renderAll(); break;
       case 'all-more': S.allLimit += 300; paintAll(); break;
       case 'bulk-clear': S.sel = new Set(); { const v = route()[0]; if (v === 'all') paintAll(); else paintConsole(); } break;
@@ -2205,6 +2326,7 @@
       }
       case 'vswap': { const m = $('#vmain'); if (m) { m.src = d.src; m.dataset.src = d.src; } document.querySelectorAll('.vthumbs button').forEach((b) => b.classList.toggle('on', b === t)); break; }
       case 'sync-push': cloudPush(); break;
+      case 'auto-cloud': { const on = !sync().auto; setSync({ auto: on }); toast(on ? 'Envoi automatique activé : le cloud suit tes modifications' : 'Envoi automatique désactivé'); if (on) autoPush(); updateTop(); if (POP.open) paintPop(); break; }
       case 'share-publish': sharePublish(); break;
       case 'share-copy': shareCopyLink(); break;
       case 'share-stop': shareStop(); break;
@@ -2320,10 +2442,13 @@
     const out = [];
     const missing = DB.consoles.reduce((n, c) => n + c.games.filter((g) => !g.nom).length, 0);
     if (missing) out.push({ ic: '✏️', t: '<b>' + missing + ' jeu' + (missing > 1 ? 'x' : '') + '</b> sans titre', btn: '<a class="btn small primary" href="#/titles">Compléter</a>' });
+    const loans = []; DB.consoles.forEach((c) => c.games.forEach((g) => { if (g.pretQui) loans.push({ c, g }); }));
+    if (loans.length) out.push({ ic: '🤝', t: '<b>' + loans.length + ' jeu' + (loans.length > 1 ? 'x prêtés' : ' prêté') + '</b>', more: loans.map(({ c, g }) => '<li><a href="#/game/' + c.id + '/' + g.id + '">' + esc(g.nom || 'Sans titre') + '</a> · ' + esc(g.pretQui) + (g.pretDepuis ? ' · depuis le ' + fdate(new Date(g.pretDepuis).getTime()) + ' (' + Math.max(0, Math.floor((Date.now() - new Date(g.pretDepuis).getTime()) / 86400000)) + ' j)' : '') + '</li>').join('') });
     const dg = dupGroups();
     if (dg.length) out.push({ ic: '🔁', t: '<b>' + dg.length + ' doublon' + (dg.length > 1 ? 's' : '') + ' possible' + (dg.length > 1 ? 's' : '') + '</b>', more: dg.slice(0, 20).map(({ c, l, labels, same }) => '<li><a href="#/console/' + c.id + '">' + esc(c.nom) + '</a> · ' + esc(l[0].nom) + ' ×' + l.length + (same ? ' <button class="btn small" data-act="merge-dup" data-c="' + c.id + '" data-ids="' + l.map((x) => x.id).join(',') + '">Fusionner</button>' : ' <span class="muted">(éditions différentes)</span>') + '</li>').join('') });
     const bd = DB.lastBackup ? Math.floor((Date.now() - DB.lastBackup) / 86400000) : null;
-    if (bd === null || bd > 7) out.push({ ic: '💾', t: 'Dernière sauvegarde : <b>' + ago(DB.lastBackup) + '</b>', btn: '<button class="btn small primary" data-act="export-json">Sauvegarder</button>' });
+    if (sync().token && !sync().auto) out.push({ ic: '☁️', t: 'Envoyer <b>automatiquement</b> ta collection dans le cloud après chaque série de modifications ?', btn: '<button class="btn small primary" data-act="auto-cloud">Activer</button>' });
+    else if (bd === null || bd > 7) out.push({ ic: '💾', t: 'Dernière sauvegarde : <b>' + ago(DB.lastBackup) + '</b>', btn: '<button class="btn small primary" data-act="export-json">Sauvegarder</button>' });
     if (unsent()) out.push({ ic: '☁️', t: '<b>Modifications non envoyées</b> vers le cloud', btn: '<button class="btn small primary" data-act="sync-push">Envoyer</button>' });
     const up = usage() / QUOTA * 100;
     if (up > 75) out.push({ ic: '🗄️', t: 'Stockage du navigateur utilisé à <b>' + Math.round(up) + ' %</b>', btn: '<a class="btn small" href="#/settings">Optimiser</a>' });
@@ -2348,7 +2473,7 @@
       h = '<div class="pophead">🔔 Alertes</div>' + (l.length ? l.map((x) => '<div class="alrow"><span class="alic">' + x.ic + '</span><span class="altx">' + x.t + '</span>' + (x.btn || '') + (x.more ? '<details class="almore"><summary>Voir</summary><ul>' + x.more + '</ul></details>' : '') + '</div>').join('') : '<p class="muted" style="margin:10px 4px">Rien à signaler 🎉</p>');
     } else if (POP.open === 'cloud') {
       const sy = sync();
-      h = '<div class="pophead">☁️ Cloud</div>' + (sy.token ? '<p class="muted" style="margin:6px 4px 10px">' + (unsent() ? '<b>Modifications non envoyées.</b> ' : '') + esc(syncInfo()) + ' <span id="syncMsg"></span></p><div class="popbtns"><button class="btn primary" data-act="sync-push">⬆ Envoyer vers le cloud</button><button class="btn" data-act="sync-pull">⟳ Récupérer depuis le cloud</button></div>' : '<p class="muted" style="margin:6px 4px 10px">La synchronisation n\'est pas encore activée.</p><a class="btn primary" href="#/settings">Activer dans Général</a>');
+      h = '<div class="pophead">☁️ Cloud</div>' + (sy.token ? '<p class="muted" style="margin:6px 4px 10px">' + (unsent() ? '<b>Modifications non envoyées.</b> ' : '') + esc(syncInfo()) + ' <span id="syncMsg"></span></p><div class="popbtns"><button class="btn primary" data-act="sync-push">⬆ Envoyer vers le cloud</button><button class="btn" data-act="sync-pull">⟳ Récupérer depuis le cloud</button></div><label class="autoopt"><input type="checkbox" data-act="auto-cloud"' + (sy.auto ? ' checked' : '') + '> Envoyer automatiquement après mes modifications <small class="muted">(30 s après la dernière)</small></label>' : '<p class="muted" style="margin:6px 4px 10px">La synchronisation n\'est pas encore activée.</p><a class="btn primary" href="#/settings">Activer dans Général</a>');
     }
     el.innerHTML = h;
   }
