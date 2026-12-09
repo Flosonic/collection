@@ -89,7 +89,7 @@
   .toast{bottom:calc(96px + env(safe-area-inset-bottom))}
   .sidebar{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
   /* bouton + flottant (comme Outlook) */
-  .fab{display:flex;position:fixed;right:18px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:42;width:58px;height:58px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:32px;line-height:1;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.45);cursor:pointer;transition:transform .25s}
+  .fab{display:flex;position:fixed;right:18px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:42;width:58px;height:58px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:0;padding:0;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.45);cursor:pointer;transition:transform .25s}
   .fab.open{transform:rotate(45deg)}
   body.modal-open .fab,body.modal-open .fabmenu,body.modal-open .fabshade{display:none}
   .fabshade{position:fixed;inset:0;z-index:41;background:rgba(0,0,0,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
@@ -122,15 +122,15 @@
   .shelf{justify-content:center}
   /* cartes */
   .grid.cards{grid-template-columns:1fr}
-  .grid.cards .game{height:164px;padding:10px;gap:10px}
+  .grid.cards .game{height:196px;padding:10px;gap:10px}
+  .game h4{font-size:16px}
+  .game .gbody>p{font-size:13px}
+  .game .gbody>p.clamp2{-webkit-line-clamp:1;padding-right:80px}
   /* camembert centré */
   .donutwrap{justify-content:center;flex-direction:column;text-align:left}
   .donutwrap .legend{align-self:stretch}
   /* tuiles console */
-  .tiles2{grid-template-columns:1fr}
-  .tile3{min-height:130px}
-  .tile3 .timg{flex-basis:38%}
-  /* Tous les jeux (tableau) : colonne case à cocher minuscule */
+    /* Tous les jeux (tableau) : colonne case à cocher minuscule */
   table.alltable td.chk,table.alltable th.chk{width:26px;min-width:26px;padding:0 2px}
   table.alltable td:nth-child(3){min-width:96px}
   /* sélection en lot : barre flottante au-dessus de la barre du bas */
@@ -145,4 +145,12 @@
   .pagehead{flex-wrap:nowrap;align-items:center}
   .pagehead .pmenu{margin-left:auto;flex:none}
   .pmenu-box{right:0}
+}
+
+@media (max-width:860px){
+  .fab::before,.fab::after{content:'';position:absolute;left:50%;top:50%;width:24px;height:3px;border-radius:2px;background:#fff;transform:translate(-50%,-50%)}
+  .fab::after{width:3px;height:24px}
+  body.page-check .fab,body.page-check .fabmenu,body.page-check .fabshade{display:none!important}
+  .checkbar .bigsearch{border:3px solid var(--accent);font-size:19px;padding:16px 20px}
+  .wsheet .wnew{display:flex;width:100%;margin-top:14px;min-height:50px;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--accent);background:none;color:var(--accent);border-radius:14px;font:inherit;font-size:16px;font-weight:600;cursor:pointer}
 }

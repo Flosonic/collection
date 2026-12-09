@@ -11,7 +11,7 @@
   const KEY = 'fazerbleu-collection-v1';
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const uid = () => Math.random().toString(36).slice(2, 10);
-  const APP_VERSION = '1.6.0';
+  const APP_VERSION = '1.6.1';
   let READONLY = false, HIDE_PRICE = false, ONLY = null; /* lien de partage : lecture seule, prix masqués ou non */
 
   /* V8 : les données vivent dans IndexedDB (des centaines de Mo) et non plus dans localStorage (~5 Mo).
@@ -454,12 +454,11 @@
       const cs = consolesOf(b).map((c) => all.find((x) => x.c === c));
       h += '<div class="brandhead" style="--c:' + brandColor(b) + '"><span class="dot" style="background:' + brandColor(b) + '"></span><b>' + esc(b) + '</b><small>' + cs.length + ' console' + (cs.length > 1 ? 's' : '') + ' · ' + cs.reduce((n, x) => n + x.k.total, 0) + ' jeux</small></div><div class="grid tiles2">';
       cs.forEach(({ c, k }) => {
-        const mm = c.machines.find((m) => m.image), fg = isFig(c);
-        const pic = mm ? '<img class="tpic" src="' + esc(mm.image) + '" alt="" loading="lazy">' : c.logo ? '<img class="tpic lg" src="' + esc(c.logo) + '" alt="">' : '<b class="tinit">' + esc(c.nom) + '</b>';
-        h += '<a class="card tile2 tile3" style="--c:' + brandColor(c.marque) + '" href="#/console/' + c.id + '" title="' + esc(c.nom) + '" aria-label="' + esc(c.nom) + '">' +
-          '<div class="timg">' + pic + '</div><div class="tinfo2"><div class="tname">' + (c.logo ? '<span class="tlogo ' + (monoCls(c) || '') + '" style="background:' + logoBg(c) + '"><img src="' + esc(c.logo) + '" alt="' + esc(c.nom) + '"></span>' : '<b>' + esc(c.nom) + '</b>') + '</div>' +
+        const fg = isFig(c);
+        h += '<a class="card tile2" style="--c:' + brandColor(c.marque) + '" href="#/console/' + c.id + '" title="' + esc(c.nom) + '" aria-label="' + esc(c.nom) + '">' +
+          '<div class="tlogo' + (c.logo ? monoCls(c) : '') + '" style="background:' + (c.logo ? logoBg(c) : 'var(--panel2)') + '">' + (c.logo ? '<img src="' + esc(c.logo) + '" alt="' + esc(c.nom) + '">' : '<b>' + esc(c.nom) + '</b>') + '</div>' +
           '<div class="tnums"><div><b>' + k.total + '</b><span>' + (fg ? 'figurines' : 'jeux') + '</span></div>' + (fg ? '' : '<div><b>' + k.complets + '</b><span>complets</span></div><div><b>' + k.loose + '</b><span>loose</span></div>') + (k.demat ? '<div><b>' + k.demat + '</b><span>démat</span></div>' : '') + '</div>' +
-          '<div class="tval"><span>Valeur estimée</span><b>' + eur(k.valeur) + '</b></div></div></a>';
+          '<div class="tval"><span>Valeur estimée</span><b>' + eur(k.valeur) + '</b></div></a>';
       });
       h += '</div>';
     });
@@ -649,7 +648,7 @@
       '<div class="row">' + (showCons ? '<span class="pill">' + esc(c.nom) + '</span>' : '') + pill(statut(g)) + pill(g.qualite) + (g.version ? '<span class="pill">' + esc(g.version) + '</span>' : '') + (g.gamekey ? '<span class="pill e-info">🔑 Game-Key Card</span>' : '') + (g.pretQui ? '<span class="pill e-mauvais" title="Prêté">🤝 ' + esc(g.pretQui) + '</span>' : '') + '</div>' +
       '<p>' + esc([g.licence, g.anneeSortie].filter(Boolean).join(' · ')) + '</p>' +
       (g.special && g.editionNote ? '<p class="goldtxt clamp2" title="' + esc(g.editionNote) + '">⭐ ' + esc(g.editionNote) + '</p>' : '') +
-      (g.notes ? '<p class="clamp2">' + esc(g.notes.slice(0, 120)) + (g.notes.length > 120 ? '…' : '') + '</p>' : '') +
+      (g.notes && !(g.special && g.editionNote) ? '<p class="clamp2">' + esc(g.notes.slice(0, 120)) + (g.notes.length > 120 ? '…' : '') + '</p>' : '') +
       '<div class="gfoot"><span class="price' + (g.prixEstime == null ? ' none' : '') + '" title="' + (g.prixDate ? 'Estimation du ' + fdate(g.prixDate) : "Date de l'estimation non renseignée") + '">' + eur(g.prixEstime) + '</span></div></div></div>').join('') + '</div>';
   }
 
@@ -1118,7 +1117,7 @@
     return h;
   }
   /* Boîte 3D qui s'ouvre (ton test d'animation) – réservée pour l'instant à Sonic Unleashed sur Wii */
-  const isCaseGame = (c, g) => /^wii$/i.test((c.nom || '').trim()) && /sonic\s*unleashed/i.test(g.nom || '');
+  const isCaseGame = (c, g) => /\bwii\b(?!\s*u)/i.test((c.nom || '').trim()) && /sonic\s*unleashed/i.test(g.nom || '');
   const BX = 'images/boite/unleashed-wii-';
   function boxOverlay() {
     let ov = $('#bxov'); if (ov) return ov;
@@ -1967,9 +1966,9 @@
         const G = (DB.licGoals || {})[e.n], gt = G ? Number(G.total) || 0 : 0, tot = gt || e.own + e.wish.length, pct = tot ? Math.min(100, Math.round(e.own / tot * 100)) : 100;
         const owned = plain(DB.consoles.reduce((a, c) => a.concat(c.games.filter((g) => g.licence === e.n).map((g) => g.nom + ' ' + (g.contenu || ''))), []).join(' | '));
         const miss = G && G.missing ? G.missing.filter((t) => owned.indexOf(plain(t)) < 0) : [];
-        return '<div class="licrow" data-act="all-lic" data-l="' + esc(e.n) + '" title="Voir ces jeux"><div class="licname"><b>' + esc(e.n) + '</b><small>' + esc([...e.cons].join(' · ')) + '</small></div>' +
+        return '<div class="licrow" data-act="all-lic" data-l="' + esc(e.n) + '" title="Voir ces jeux"><div class="licname">' + (G && G.logo ? '<img class="liclogo" src="' + esc(G.logo) + '" alt="' + esc(e.n) + '" title="' + esc(e.n) + '">' : '<b>' + esc(e.n) + '</b>') + '<small>' + esc([...e.cons].join(' · ')) + '</small></div>' +
           '<div class="licbar"><i style="width:' + pct + '%"></i></div>' + (gt ? '<div class="licnum licgoal"><b>' + e.own + ' / ' + gt + '</b> · il en manque <b>' + Math.max(0, gt - e.own) + '</b> · ' + pct + ' %</div>' : '') + '<div class="licnum"><b>' + e.own + '</b> possédé' + (e.own > 1 ? 's' : '') + (!gt && d.nw ? ' · <span class="' + (e.wish.length ? 'goldtxt' : 'muted') + '">' + e.wish.length + ' en wishlist</span> · ' + pct + ' %' : '') + '</div>' +
-          (miss.length ? '<div class="licwish">Il manque : ' + esc(miss.slice(0, 8).join(', ')) + (miss.length > 8 ? ' … (+' + (miss.length - 8) + ')' : '') + '</div>' : '') + (e.wish.length ? '<div class="licwish">En wishlist : ' + esc(e.wish.slice(0, 4).join(', ')) + (e.wish.length > 4 ? '…' : '') + '</div>' : '') + (READONLY ? '' : '<button class="btn small licedit" data-act="lic-goal" data-l="' + esc(e.n) + '">🎯 ' + (gt ? 'Modifier l\'objectif' : 'Définir un objectif') + '</button>') + '</div>';
+          (miss.length ? '<div class="licwish">Il manque : ' + esc(miss.slice(0, 8).join(', ')) + (miss.length > 8 ? ' … (+' + (miss.length - 8) + ')' : '') + '</div>' : '') + (e.wish.length ? '<div class="licwish">En wishlist : ' + esc(e.wish.slice(0, 4).join(', ')) + (e.wish.length > 4 ? '…' : '') + '</div>' : '') + (READONLY ? '' : '<button class="btn small licedit" data-act="lic-goal" data-l="' + esc(e.n) + '">🎯 ' + (gt || (G && G.logo) ? 'Objectif & logo' : 'Objectif & logo') + '</button>') + '</div>';
       }).join('') + '</div>';
       return;
     }
@@ -2065,6 +2064,7 @@
   function aboutView() {
     const g = (t, body) => '<details class="guide"><summary>' + t + '</summary>' + body + '</details>';
     const log = [
+      ['1.6.1', 'Accueil : retour aux logos seuls · cartes de console comme avant · logo de licence · cartes de jeu sans texte coupé · plus de fondu au changement d\'affichage · statistiques moins hautes · smartphone : nouvelle wishlist depuis le + et la feuille Wishlist, champ Brocante plus visible, + centré'],
       ['1.6', 'Smartphone : bouton + flottant, barre du bas ovale en verre, filtres repliables, « Tous les jeux » en cartes / vitrine / tranches, appui long pour sélectionner plusieurs jeux · figurines hors des totaux · envoi cloud automatique · fenêtre d\'achat (prix + magasin) · objectifs par licence · prêts · statistiques enrichies · Brocante en grand · cartes de jeu de taille identique · tuiles de consoles allongées · animations d\'ouverture · boîtier Wii animé (Sonic Unleashed)'],
       ['1.5', 'Cloche d\'alertes + icônes sauvegarde et cloud dans la barre du haut · tableau de bord allégé · consoles collector épurées (détail au clic) · plusieurs photos par édition collector · Amiibo · version smartphone améliorée · « Général » · nouvelles icônes (impression, à propos, tous les jeux) · Microsoft en vert · correctif langue de la boîte'],
       ['1.4', 'Nom Pixelthèque (cliquable : retour au tableau de bord) · wishlists regroupées par console avec catégories par console, formulaire complet et bouton + · commandes en cartes / vitrine / tranches · consoles collector · jaquettes plus grandes avec retour au jeu · bouton d\'agrandissement · collector = une seule case · exemplaires boîte / loose ne sont plus des doublons'],
@@ -2273,11 +2273,11 @@
       case 'all-tab': S.all.tab = d.t; renderAll(); break;
       case 'lic-goal': {
         const l = d.l, G = (DB.licGoals || {})[l] || {};
-        openForm('Objectif – ' + l, [{ k: 'total', label: 'Nombre de jeux dans la série (ex. 31)', type: 'number' }, { k: 'missing', label: 'Liste des titres de la série (un par ligne, facultatif) : ceux que tu n\'as pas encore s\'affichent dans « Il manque »', type: 'textarea', wide: true }],
-          { total: G.total || '', missing: (G.missing || []).join('\n') }, (v) => {
+        openForm('Objectif – ' + l, [{ k: 'total', label: 'Nombre de jeux dans la série (ex. 31)', type: 'number' }, { k: 'missing', label: 'Liste des titres de la série (un par ligne, facultatif) : ceux que tu n\'as pas encore s\'affichent dans « Il manque »', type: 'textarea', wide: true }, { k: 'logo', label: 'Logo de la licence (facultatif)', type: 'image', wide: true }],
+          { total: G.total || '', missing: (G.missing || []).join('\n'), logo: G.logo || '' }, (v) => {
             DB.licGoals = DB.licGoals || {};
             const t = Number(v.total) || 0, list = String(v.missing || '').split('\n').map((x) => x.trim()).filter(Boolean);
-            if (!t && !list.length) delete DB.licGoals[l]; else DB.licGoals[l] = { total: t || list.length, missing: list };
+            if (!t && !list.length && !v.logo) delete DB.licGoals[l]; else DB.licGoals[l] = { total: t || (list.length || 0), missing: list, logo: v.logo || '' };
             save(); closeModal(); renderAll();
           });
         break;
@@ -2447,8 +2447,7 @@
     const dg = dupGroups();
     if (dg.length) out.push({ ic: '🔁', t: '<b>' + dg.length + ' doublon' + (dg.length > 1 ? 's' : '') + ' possible' + (dg.length > 1 ? 's' : '') + '</b>', more: dg.slice(0, 20).map(({ c, l, labels, same }) => '<li><a href="#/console/' + c.id + '">' + esc(c.nom) + '</a> · ' + esc(l[0].nom) + ' ×' + l.length + (same ? ' <button class="btn small" data-act="merge-dup" data-c="' + c.id + '" data-ids="' + l.map((x) => x.id).join(',') + '">Fusionner</button>' : ' <span class="muted">(éditions différentes)</span>') + '</li>').join('') });
     const bd = DB.lastBackup ? Math.floor((Date.now() - DB.lastBackup) / 86400000) : null;
-    if (sync().token && !sync().auto) out.push({ ic: '☁️', t: 'Envoyer <b>automatiquement</b> ta collection dans le cloud après chaque série de modifications ?', btn: '<button class="btn small primary" data-act="auto-cloud">Activer</button>' });
-    else if (bd === null || bd > 7) out.push({ ic: '💾', t: 'Dernière sauvegarde : <b>' + ago(DB.lastBackup) + '</b>', btn: '<button class="btn small primary" data-act="export-json">Sauvegarder</button>' });
+    if (bd === null || bd > 7) out.push({ ic: '💾', t: 'Dernière sauvegarde : <b>' + ago(DB.lastBackup) + '</b>', btn: '<button class="btn small primary" data-act="export-json">Sauvegarder</button>' });
     if (unsent()) out.push({ ic: '☁️', t: '<b>Modifications non envoyées</b> vers le cloud', btn: '<button class="btn small primary" data-act="sync-push">Envoyer</button>' });
     const up = usage() / QUOTA * 100;
     if (up > 75) out.push({ ic: '🗄️', t: 'Stockage du navigateur utilisé à <b>' + Math.round(up) + ' %</b>', btn: '<a class="btn small" href="#/settings">Optimiser</a>' });

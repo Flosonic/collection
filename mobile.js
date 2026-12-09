@@ -10,7 +10,7 @@
   /* bouton + flottant et son menu */
   const shade = document.createElement('div'); shade.className = 'fabshade'; shade.style.display = 'none';
   const menu = document.createElement('div'); menu.className = 'fabmenu';
-  menu.innerHTML = '<button data-a="new-game"><span>🎮</span>Nouveau jeu</button><button data-a="new-console"><span>🕹️</span>Nouvelle console</button>';
+  menu.innerHTML = '<button data-a="new-game"><span>🎮</span>Nouveau jeu</button><button data-a="new-console"><span>🕹️</span>Nouvelle console</button><button data-a="new-wishlist"><span>🎁</span>Nouvelle wishlist</button>';
   const fab = document.createElement('button'); fab.className = 'fab'; fab.setAttribute('aria-label', 'Ajouter'); fab.textContent = '+';
   document.body.append(shade, menu, fab);
   const readonly = () => document.body.classList.contains('ro');
@@ -23,6 +23,7 @@
   menu.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     closeFab();
+    if (b.dataset.a === 'new-wishlist') { const t = document.querySelector('#sidebar [data-act="new-wishlist"]'); if (t) t.click(); return; }
     const t = document.querySelector('.topbtns [data-act="' + b.dataset.a + '"]'); if (t) t.click();
   });
   function syncFab() { const hide = readonly() || (document.querySelector('.topbtns [data-act="new-game"]') || {}).offsetParent === undefined && false; fab.style.display = readonly() ? 'none' : ''; }
@@ -35,14 +36,15 @@
   wshade.addEventListener('click', closeSheet);
   wshade.style.display = 'none';
   const go = (h) => { $('#sidebar').classList.remove('open'); closeSheet(); closeFab(); location.hash = h; };
-  sheet.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { e.preventDefault(); go(a.getAttribute('href')); } });
+  sheet.addEventListener('click', (e) => {
+    if (e.target.closest('[data-w="new"]')) { closeSheet(); const t = document.querySelector('#sidebar [data-act="new-wishlist"]'); if (t) t.click(); return; } const a = e.target.closest('a'); if (a) { e.preventDefault(); go(a.getAttribute('href')); } });
   function wishSheet() {
     const links = [...document.querySelectorAll('#sidebar a[href^="#/wish/"]')];
-    if (links.length <= 1) return go(links[0] ? links[0].getAttribute('href') : '#/dashboard');
+    if (!links.length) { const t = document.querySelector('#sidebar [data-act="new-wishlist"]'); if (t) t.click(); return; }
     sheet.innerHTML = '<h3>🎁 Mes wishlists</h3>' + links.map((a) => {
       const n = a.querySelector('small'); const label = (a.querySelector('span') || a).textContent.trim();
       return '<a href="' + a.getAttribute('href') + '"><span>' + label + '</span>' + (n ? '<small>' + n.textContent + '</small>' : '') + '</a>';
-    }).join('');
+    }).join('') + '<button class="wnew" data-w="new" type="button">＋ Nouvelle wishlist</button>';
     sheet.classList.add('show'); wshade.style.display = 'block';
   }
   bar.addEventListener('click', (e) => {
@@ -57,6 +59,7 @@
     mark();
   });
   function mark() {
+    document.body.classList.toggle('page-check', /#\/check/.test(location.hash));
     const h = location.hash, side = $('#sidebar').classList.contains('open'), sr = $('.topbar').classList.contains('search-open');
     bar.querySelectorAll('button').forEach((b) => {
       const t = b.dataset.t;
